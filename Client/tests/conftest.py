@@ -8,6 +8,8 @@ sys.path[:0] = [str(ROOT / "Client"), str(ROOT / "tests" / "fakes")]
 
 from rpi_ws281x import Adafruit_NeoPixel  # noqa: E402
 
+from led.controller import LEDController  # noqa: E402
+
 
 @pytest.fixture
 def strip_config():
@@ -35,3 +37,24 @@ def strip(strip_config):
     )
     strip.begin()
     return strip
+
+
+@pytest.fixture
+def state_path(tmp_path):
+    return str(tmp_path / "saved_animation.json")
+
+
+@pytest.fixture
+def make_controller(strip_config, state_path, monkeypatch):
+    monkeypatch.setattr(LEDController, "run_startup_animation", lambda self, brightness: None)
+    controllers = []
+
+    def make(sunset_config=None):
+        controller = LEDController(strip_config, sunset_config or {"disable_provider": True}, state_path)
+        controllers.append(controller)
+        return controller
+
+    yield make
+    for controller in controllers:
+        controller.on_change = None
+        controller.set_power(False)

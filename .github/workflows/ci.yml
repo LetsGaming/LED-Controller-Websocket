@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: '3.11'
       # Client/requirements.txt needs hardware packages, so its runtime imports are listed here.
-      - run: pip install -r Server/requirements.txt websockets pytz requests -r requirements-dev.txt
+      - run: pip install -r Server/requirements.txt websockets pytz==2026.6 requests==2.34.2 -r requirements-dev.txt
       - run: ruff check .
       - run: pytest Client/tests
       - run: pytest tests/e2e

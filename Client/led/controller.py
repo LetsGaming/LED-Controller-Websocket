@@ -90,10 +90,11 @@ class LEDController():
         self.run_startup_animation(self.strip_config["LED_BRIGHTNESS"])
         self._restore()
 
-        # Start the sunset activation loop in a separate thread
-        sunset_provider = SunsetProvider(sunset_config, self.set_power)
-        self.sunset_activation_thread = threading.Thread(target=sunset_provider.auto_activate_and_deactivate, daemon=True)
-        self.sunset_activation_thread.start()
+        self.sunset_activation_thread = None
+        if not sunset_config.get("disable_provider", False):
+            provider = SunsetProvider(sunset_config, self.set_power, self.get_last_event_at, self.set_last_event_at)
+            self.sunset_activation_thread = threading.Thread(target=provider.run, daemon=True)
+            self.sunset_activation_thread.start()
         LOGGER.info("Started LED-Controller")
 
     def run_startup_animation(self, brightness):
@@ -172,6 +173,16 @@ class LEDController():
             self._require_on()
             return self._brightness
 
+    def get_last_event_at(self) -> str | None:
+        with self._lock:
+            return self._last_event_at
+
+    def set_last_event_at(self, value: str) -> None:
+        with self._lock:
+            self._last_event_at = value
+            self._save()
+        self._notify()
+
     def snapshot(self) -> dict:
         with self._lock:
             return {
@@ -188,9 +199,11 @@ class LEDController():
             raise StripOff()
 
     def _start_animation(self, name: str, args: dict):
-        self._animation = EFFECT_CLASSES[name](self.strip, **args)
-        self.animation_thread = threading.Thread(target=self._animation.start, daemon=True)
-        self.animation_thread.start()
+        animation = EFFECT_CLASSES[name](self.strip, **args)
+        thread = threading.Thread(target=animation.start, daemon=True)
+        thread.start()
+        # Only a started thread can be joined.
+        self._animation, self.animation_thread = animation, thread
 
     def _stop_animation(self):
         if self._animation is None:

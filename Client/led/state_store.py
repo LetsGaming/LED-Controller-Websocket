@@ -79,7 +79,7 @@ def _from_legacy(data: dict) -> dict:
         # The old client saved its "turned OFF" message here for commands sent while off.
         "brightness": brightness if _is_brightness(brightness) else None,
         "effect": data["animation_name"],
-        "args": data.get("args", {}),
+        "args": {} if data.get("args") is None else data["args"],
         "last_event_at": None,
     }
 

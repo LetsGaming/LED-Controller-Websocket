@@ -20,28 +20,6 @@ OFF_MESSAGE = "The LED-Strip is turned OFF!"
 
 
 @pytest.fixture
-def state_path(tmp_path):
-    return str(tmp_path / "saved_animation.json")
-
-
-@pytest.fixture
-def make_controller(strip_config, state_path, monkeypatch):
-    monkeypatch.setattr(LEDController, "run_startup_animation", lambda self, brightness: None)
-    controllers = []
-
-    def make():
-        controller = LEDController(strip_config, {"disable_provider": True}, state_path)
-        controller.sunset_activation_thread.join(timeout=5)
-        controllers.append(controller)
-        return controller
-
-    yield make
-    for controller in controllers:
-        controller.on_change = None
-        controller.set_power(False)
-
-
-@pytest.fixture
 def controller(make_controller):
     return make_controller()
 
@@ -228,6 +206,20 @@ def test_last_event_at_survives_a_restart(make_controller, state_path):
     write(state_path, stored)
     make_controller().set_power(True)
     assert load(state_path)["last_event_at"] == "x"
+
+
+def test_failed_thread_start_does_not_block_power_off(controller, monkeypatch):
+    def fail(thread):
+        raise RuntimeError("can't start new thread")
+
+    controller.set_power(True)
+    with monkeypatch.context() as patch:
+        patch.setattr(threading.Thread, "start", fail)
+        with pytest.raises(RuntimeError):
+            controller.start_effect("rainbow_cycle", None)
+    assert controller.animation_thread is None
+    controller.set_power(False)
+    assert controller.get_online_state() is False
 
 
 def test_save_error_does_not_fail_the_command(controller, monkeypatch):

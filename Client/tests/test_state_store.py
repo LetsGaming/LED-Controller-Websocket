@@ -70,6 +70,11 @@ def test_legacy_file_is_converted(path):
     }
 
 
+def test_legacy_null_args_are_converted(path):
+    write(path, json.dumps({"type": "standard", "animation_name": "white", "args": None, "brightness": 90}))
+    assert state_store.load(path)["args"] == {}
+
+
 @pytest.mark.parametrize("brightness", ["The LED-Strip is turned OFF!", 999, True, None])
 def test_legacy_unusable_brightness_is_none(path, brightness):
     write(path, json.dumps({"type": "start", "animation_name": "white", "args": {}, "brightness": brightness}))

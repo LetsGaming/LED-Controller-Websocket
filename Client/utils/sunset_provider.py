@@ -1,158 +1,129 @@
-from datetime import datetime, timedelta
-import json
 import time
+from collections.abc import Callable
+from datetime import date, datetime, timedelta
+
 import pytz
 import requests
 
 from utils.logger import LOGGER
 
+TIME_FORMATS = ("%H:%M", "%H%M", "%I:%M %p")
+SUNSET = "sunset"
+TICK_SECONDS = 60
+REQUEST_TIMEOUT = 10
+LOCATION_URL = "https://ipinfo.io/json"
+SUNSET_URL = "https://api.sunrise-sunset.org/json?lat={}&lng={}&date={}&formatted=0"
+
+
+def latest_event(
+    now: datetime,
+    on_at: Callable[[date], datetime | None],
+    off_at: Callable[[date], datetime | None],
+) -> tuple[datetime, bool] | None:
+    """Return the newest event of today or yesterday at or before now, as (time, power on)."""
+    events = [
+        (moment, on)
+        for day in (now.date(), now.date() - timedelta(days=1))
+        for moment, on in ((off_at(day), False), (on_at(day), True))
+        if moment is not None and moment <= now
+    ]
+    return max(events, key=lambda event: event[0], default=None)
+
+
 class SunsetProvider:
-    def __init__(self, sunset_config, call_at_sunset):
-        """
-        Initializes the object with the given configuration and logger.
-        
-        Args:
-            sunset_config (dict): A dictionary containing the sunset configuration.
-            call_at_sunset (callable): A callback function to be called at sunset.
-        """
-        if not sunset_config.get('disable_provider', False):
-            self.callback = call_at_sunset
-            self.time_zone = pytz.timezone(sunset_config['time_zone'])
-            self.location = self._get_location_with_retry(sunset_config)
+    """Switches the strip once for each scheduled on and off time."""
 
-            self.turn_on_time = self._parse_time(sunset_config.get('turn_on_time'), default_to_sunset=True)
-            self.turn_off_time = self._parse_time(sunset_config.get('turn_off_time'))
-            self.sunset_time = self._get_sunset_time_with_retry()
+    def __init__(
+        self,
+        sunset_config: dict,
+        set_power: Callable[[bool], None],
+        get_last_event_at: Callable[[], str | None],
+        set_last_event_at: Callable[[str], None],
+    ):
+        self._set_power = set_power
+        self._get_last_event_at = get_last_event_at
+        self._set_last_event_at = set_last_event_at
+        self._time_zone = pytz.timezone(sunset_config["time_zone"])
+        self._static_location = sunset_config["static_location"] if sunset_config.get("use_static") else None
+        self._location = None
+        self._sunsets: dict[date, datetime] = {}
 
-            self._log_times()
+        on_time = sunset_config.get("turn_on_time")
+        self._on_at_sunset = isinstance(on_time, str) and on_time.lower() == SUNSET
+        self._on_time = None if self._on_at_sunset else _parse_time(on_time)
+        self._off_time = _parse_time(sunset_config.get("turn_off_time"))
 
-    def _parse_time(self, time_str: str, default_to_sunset=False):
-        """
-        Parses a time string into a datetime object in the configured time zone. 
-        Supports formats "%H:%M", "%H%M", or "%I:%M %p". If the time_str is "sunset", returns sunset time.
-
-        Args:
-            time_str (str): Time string to parse.
-            default_to_sunset (bool): Whether to default to sunset time if "sunset" is passed.
-
-        Returns:
-            datetime: Parsed datetime object or sunset if "sunset" is provided.
-        """
-        if not time_str:
-            return None
-        if time_str.lower() == "sunset" and default_to_sunset:
-            return "sunset"
-        
-        time_formats = ["%H:%M", "%H%M", "%I:%M %p"]
-        for fmt in time_formats:
+    def run(self) -> None:
+        while True:
             try:
-                parsed_time = datetime.strptime(time_str, fmt).time()
-                return datetime.combine(datetime.min, parsed_time, self.time_zone)
-            except ValueError:
-                continue
-        LOGGER.error(f"Invalid time format: {time_str}")
+                self.tick(datetime.now(self._time_zone))
+            except Exception:
+                LOGGER.exception("The schedule failed")
+            time.sleep(TICK_SECONDS)
+
+    def tick(self, now: datetime) -> None:
+        event = latest_event(now.astimezone(self._time_zone), self._on_at, self._off_at)
+        if event is None:
+            return
+        moment, on = event
+        # Only a newer event counts: without a sunset lookup the newest known event can be an old one.
+        applied = _parse_timestamp(self._get_last_event_at())
+        if applied is not None and moment <= applied:
+            return
+        LOGGER.info("Schedule: power %s for %s", "on" if on else "off", moment.isoformat())
+        self._set_power(on)
+        self._set_last_event_at(moment.isoformat())
+
+    def _on_at(self, day: date) -> datetime | None:
+        return self._sunset(day) if self._on_at_sunset else self._local(day, self._on_time)
+
+    def _off_at(self, day: date) -> datetime | None:
+        return self._local(day, self._off_time)
+
+    def _local(self, day: date, clock) -> datetime | None:
+        # localize() picks the offset of that date; a pytz zone passed as tzinfo does not.
+        return None if clock is None else self._time_zone.localize(datetime.combine(day, clock))
+
+    def _sunset(self, day: date) -> datetime | None:
+        if day not in self._sunsets:
+            try:
+                latitude, longitude = self._locate()
+                url = SUNSET_URL.format(latitude, longitude, day.isoformat())
+                answer = requests.get(url, timeout=REQUEST_TIMEOUT).json()
+                sunset = datetime.fromisoformat(answer["results"]["sunset"]).astimezone(self._time_zone)
+            except (requests.RequestException, ValueError, KeyError, TypeError) as error:
+                LOGGER.warning("Could not get the sunset time for %s: %s", day, error)
+                return None
+            self._sunsets = {d: s for d, s in self._sunsets.items() if d >= day - timedelta(days=1)}
+            self._sunsets[day] = sunset
+            LOGGER.info("Sunset on %s: %s", day, sunset.strftime("%H:%M"))
+        return self._sunsets[day]
+
+    def _locate(self) -> tuple[float, float]:
+        if self._location is None:
+            parts = self._static_location
+            if parts is None:
+                parts = requests.get(LOCATION_URL, timeout=REQUEST_TIMEOUT).json()["loc"].split(",")
+            latitude, longitude = map(float, parts)
+            self._location = latitude, longitude
+        return self._location
+
+
+def _parse_time(value: str | None):
+    if not value:
         return None
-
-    def _get_location(self, sunset_config):
-        """
-        Retrieves the location based on the sunset configuration.
-        Uses static location if configured, otherwise attempts to fetch via IP.
-
-        Returns:
-            Location or None: Location object or None if it fails.
-        """
-        if sunset_config.get('use_static', False):
-            static_location = sunset_config['static_location']
-            return Location(static_location[0], static_location[1])
-
+    for time_format in TIME_FORMATS:
         try:
-            response = requests.get('https://ipinfo.io/json')
-            data = response.json()
-            latitude, longitude = map(float, data['loc'].split(','))
-            return Location(latitude, longitude)
-        except Exception as e:
-            LOGGER.error(f"Failed to retrieve location: {e}")
-            return None
+            return datetime.strptime(value, time_format).time()
+        except ValueError:
+            continue
+    LOGGER.error("Invalid time format: %s", value)
+    return None
 
-    def _get_location_with_retry(self, sunset_config):
-        """ Continuously tries to get the location until it succeeds. """
-        while True:
-            location = self._get_location(sunset_config)
-            if location:
-                return location
-            LOGGER.warning("Failed to get location, retrying in 30 seconds...")
-            time.sleep(30)
 
-    def _get_sunset_time(self, date=None):
-        """
-        Retrieves the sunset time for the specified date.
-
-        Returns:
-            datetime or None: Sunset time in the configured time zone.
-        """
-        if self.location:
-            try:
-                date = date or datetime.now()
-                latitude, longitude = self.location.latitude, self.location.longitude
-                formatted_date = date.strftime("%Y-%m-%d")
-                
-                url = f"https://api.sunrise-sunset.org/json?lat={latitude}&lng={longitude}&date={formatted_date}&formatted=0"
-                response = requests.get(url)
-                data = response.json()
-                
-                sunset_time_str = data['results']['sunset']
-                sunset_time_utc = datetime.fromisoformat(sunset_time_str[:-6]).replace(tzinfo=pytz.utc)
-                return sunset_time_utc.astimezone(self.time_zone)
-            except (requests.RequestException, json.JSONDecodeError, KeyError) as e:
-                LOGGER.error(f"Error retrieving sunset time: {e}")
+def _parse_timestamp(value: str | None) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
         return None
-
-    def _get_sunset_time_with_retry(self, date=None):
-        """ Continuously tries to get the sunset time until it succeeds. """
-        while True:
-            sunset_time = self._get_sunset_time(date)
-            if sunset_time:
-                return sunset_time
-            LOGGER.warning("Failed to get sunset time, retrying in 30 seconds...")
-            time.sleep(30)
-
-    def auto_activate_and_deactivate(self):
-        """ Continuously checks the current time and activates/deactivates accordingly. """
-        while True:
-            current_time = datetime.now(self.time_zone)
-
-            # Turn on logic
-            if self.turn_on_time == "sunset":
-                if current_time >= self.sunset_time:
-                    self.callback(True)
-                
-                    next_day = (current_time + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
-                    self.sunset_time = self._get_sunset_time_with_retry(next_day)
-                    self._log_times()
-                
-            elif self.turn_on_time and current_time.time() >= self.turn_on_time.time():
-                self.callback(True)
-
-            # Turn off logic
-            if self.turn_off_time:
-                if current_time.hour == self.turn_off_time.hour and current_time.minute == self.turn_off_time.minute:
-                    self.callback(False)
-
-            time.sleep(60)
-
-    def _log_times(self):
-        """ Logs the sunset, turn-on, and turn-off times. """
-        if self.sunset_time:
-            LOGGER.info(f"Next sunset time: {self.sunset_time.strftime('%d.%m.%Y %H:%M:%S')}")
-        if self.turn_on_time == "sunset":
-            LOGGER.info("Turn on at sunset.")
-        elif self.turn_on_time:
-            LOGGER.info(f"Turn on time: {self.turn_on_time.strftime('%H:%M:%S')}")
-        if self.turn_off_time:
-            LOGGER.info(f"Turn off time: {self.turn_off_time.strftime('%H:%M:%S')}")
-
-class Location:
-    """ Represents a geographical location with latitude and longitude coordinates. """
-    def __init__(self, latitude: float, longitude: float):
-        self.latitude = latitude
-        self.longitude = longitude
+    return None if moment.tzinfo is None else moment
