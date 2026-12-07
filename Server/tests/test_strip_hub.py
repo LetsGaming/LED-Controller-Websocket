@@ -121,17 +121,15 @@ def test_reconnect_same_id_replaces_and_survives_old_close(hub, join):
 def dead_strip(port):
     """A peer that sends a hello and then never reads or answers a close."""
     peer = socket.create_connection(("127.0.0.1", port), timeout=WAIT)
-    peer.sendall(
-        b"GET / HTTP/1.1
-Host: hub
-Upgrade: websocket
-Connection: Upgrade
-"
-        b"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==
-Sec-WebSocket-Version: 13
-
-"
-    )
+    peer.sendall((
+        "GET / HTTP/1.1\r\n"
+        "Host: hub\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+        "Sec-WebSocket-Version: 13\r\n"
+        "\r\n"
+    ).encode())
     assert b"101" in peer.recv(4096)
     peer.sendall(Frame(Opcode.TEXT, json.dumps(hello(name="old")).encode()).serialize(mask=True))
     return peer
