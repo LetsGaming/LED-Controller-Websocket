@@ -1,0 +1,88 @@
+import json
+import os
+
+from utils.logger import LOGGER
+
+VERSION = 2
+MAX_BRIGHTNESS = 255
+
+
+def load(path: str) -> dict | None:
+    """Return the stored state. A legacy file with an unusable brightness gives None for it."""
+    try:
+        with open(path, "rb") as file:
+            content = file.read()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        LOGGER.exception("Could not read the saved state")
+        return None
+
+    try:
+        return _parse(json.loads(content))
+    except (ValueError, RecursionError):
+        LOGGER.error("Discarding the invalid saved state in %s", path)
+        _remove(path)
+        return None
+
+
+def save(path: str, state: dict) -> None:
+    temp_path = f"{path}.tmp"
+    try:
+        with open(temp_path, "w", encoding="utf-8") as file:
+            json.dump(state, file, indent=4)
+            file.flush()
+            # Without this a power cut can leave an empty file behind the rename.
+            os.fsync(file.fileno())
+        os.replace(temp_path, path)
+    except OSError:
+        LOGGER.exception("Could not save the state")
+        _remove(temp_path)
+
+
+def _remove(path: str) -> None:
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        LOGGER.exception("Could not remove %s", path)
+
+
+def _parse(data: object) -> dict:
+    if not isinstance(data, dict):
+        raise ValueError("The state must be an object")
+    legacy = "version" not in data
+    if legacy:
+        data = _from_legacy(data)
+
+    state = {key: data.get(key) for key in ("version", "on", "brightness", "effect", "args", "last_event_at")}
+    if not (
+        state["version"] == VERSION
+        and isinstance(state["on"], bool)
+        and (_is_brightness(state["brightness"]) or state["brightness"] is None and legacy)
+        and isinstance(state["effect"], (str, type(None)))
+        and isinstance(state["args"], dict)
+        and isinstance(state["last_event_at"], (str, type(None)))
+    ):
+        raise ValueError("The state has a wrong field")
+    return state
+
+
+def _from_legacy(data: dict) -> dict:
+    if "type" not in data or not isinstance(data.get("animation_name"), str):
+        raise ValueError("Not a saved state")
+    brightness = data.get("brightness")
+    return {
+        "version": VERSION,
+        "on": True,
+        # The old client saved its "turned OFF" message here for commands sent while off.
+        "brightness": brightness if _is_brightness(brightness) else None,
+        "effect": data["animation_name"],
+        "args": data.get("args", {}),
+        "last_event_at": None,
+    }
+
+
+def _is_brightness(value: object) -> bool:
+    return type(value) is int and 0 <= value <= MAX_BRIGHTNESS

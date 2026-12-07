@@ -1,5 +1,3 @@
-import time
-
 from utils.logger import LOGGER
 
 def validate_rgb_values(red, green, blue):
@@ -72,26 +70,12 @@ def fade_wheel(wheel_value):
 class Animation():
     def __init__(self, animation_func):
         self._animation_func = animation_func
-        self.stopAnimation = True
-        self.is_running = False
+        # start() must not reset this: a stop request can arrive before the thread runs.
+        self.stopAnimation = False
         self.animationStarted = False
 
     def start(self):
-        self.stopAnimation = False
-        self.is_running = True
         self._animation_func()
-        self.is_running = False
-        
-    def stop(self):
-        self.stopAnimation = True
-        while self.is_running:
-            time.sleep(0.1)
-        for i in range(self.strip.numPixels()):
-            self.strip.setPixelColor(i, 0)
-        self.strip.show()
-
-    def isStarted(self):
-        return self.animationStarted
 
 """
     Same as in rpi_ws281x.Color and rpi_ws281x.RGBW

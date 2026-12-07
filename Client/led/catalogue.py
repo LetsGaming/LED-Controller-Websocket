@@ -55,7 +55,7 @@ EFFECTS: dict[str, Effect] = {
         )),
         Effect("yoyo_theater", "Yoyo Theater", "one", (Param("yoyo_speed", 1, 5000, 1000, "Cycle length"),)),
         Effect("breathing_effect", "Breathing Effect", "one", (
-            Param("breathing_duration", 1, 30, 4, "Seconds per breath"),
+            Param("breathing_duration", 1, 30, 4, "Seconds per half breath"),
         )),
         Effect("color_ripple", "Color Ripple", "one", (Param("ripple_speed", 1, 100, 30, "Speed"),)),
         Effect("fade", "Fade", "two", (

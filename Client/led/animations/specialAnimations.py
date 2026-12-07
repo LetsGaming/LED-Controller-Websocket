@@ -214,6 +214,11 @@ class YoyoTheater(Animation):
         self.yoyo_speed = int(yoyo_speed)
         self.tail_length = 8
 
+    def _sleep(self, seconds):
+        while seconds > 0 and not self.stopAnimation:
+            time.sleep(min(seconds, 0.1))
+            seconds -= 0.1
+
     def _yoyo_theater(self):
         try:
             if validate_rgb_values(self.red, self.green, self.blue):
@@ -253,7 +258,7 @@ class YoyoTheater(Animation):
                         set_pixel(self.strip, pixel_index, color)
                         self.strip.show()
 
-                        time.sleep(self.yoyo_speed / (scan_range * num_pixels))
+                        self._sleep(self.yoyo_speed / (scan_range * num_pixels))
 
                     set_pixel(self.strip, num_pixels - 1, 0)
                     self.strip.show()

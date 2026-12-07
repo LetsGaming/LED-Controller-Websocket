@@ -1,38 +1,101 @@
+import copy
 import threading
 import time
-from rpi_ws281x import *
-from led.animations.staticAnimations import *
-from led.animations.standardAnimations import *
-from led.animations.customAnimations import *
-from led.animations.specialAnimations import *
 
+from rpi_ws281x import Adafruit_NeoPixel, Color
+
+from led import state_store
+from led.animations.customAnimations import (
+    Color_Chase,
+    Color_Wipe,
+    Custom_Rainbow_Cycle,
+    Strobe,
+    Theater_Chase,
+)
+from led.animations.specialAnimations import (
+    Blink,
+    Breathing_Effect,
+    Color_Ripple,
+    Fade,
+    ScannerEffect,
+    Sparkle,
+    YoyoTheater,
+)
+from led.animations.standardAnimations import (
+    Rainbow_Bounce,
+    Rainbow_Comet,
+    Rainbow_Cycle,
+    Random_Bounce,
+    Theater_Chase_Rainbow,
+)
+from led.animations.staticAnimations import CustomFill, FillColor, SetWhite
+from led.catalogue import CatalogueError, validate_args
 from utils.logger import LOGGER
 from utils.sunset_provider import SunsetProvider
 
 OFFLINE_ERROR = "The LED-Strip is turned OFF!"
-CACHE_FILE = "last_animation_cache.json"
+MAX_BRIGHTNESS = 255
+
+EFFECT_CLASSES: dict[str, type] = {
+    "white": SetWhite,
+    "custom_color": FillColor,
+    "custom_fill": CustomFill,
+    "rainbow_cycle": Rainbow_Cycle,
+    "rainbow_comet": Rainbow_Comet,
+    "theater_chase_rainbow": Theater_Chase_Rainbow,
+    "rainbow_bounce": Rainbow_Bounce,
+    "random_bounce": Random_Bounce,
+    "color_wipe": Color_Wipe,
+    "theater_chase": Theater_Chase,
+    "strobe": Strobe,
+    "color_chase": Color_Chase,
+    "custom_rainbow_cycle": Custom_Rainbow_Cycle,
+    "blink": Blink,
+    "fade": Fade,
+    "sparkle": Sparkle,
+    "scanner_effect": ScannerEffect,
+    "yoyo_theater": YoyoTheater,
+    "breathing_effect": Breathing_Effect,
+    "color_ripple": Color_Ripple,
+}
+
+# These draw once, so a brightness change must redraw them to keep the white limit.
+STATIC_EFFECTS = frozenset({"white", "custom_color", "custom_fill"})
+
+
+class StripOff(Exception):
+    def __init__(self):
+        super().__init__(OFFLINE_ERROR)
+
 
 class LEDController():
-    def __init__(self, strip_config, sunset_config):
+    def __init__(self, strip_config, sunset_config, state_path: str):
         self.strip_config = strip_config
+        self.state_path = state_path
+        self.on_change = None
 
         self.strip = Adafruit_NeoPixel(strip_config["LED_COUNT"], strip_config["LED_PIN"], strip_config["LED_FREQ_HZ"], strip_config["LED_DMA"], strip_config["LED_INVERT"], strip_config["LED_BRIGHTNESS"], strip_config["LED_CHANNEL"])
         self.strip.begin()
-        self.isOnline = False
 
-        self.current_animation = None
-        self.paused_animation = None
-        self.animation_event = threading.Event()
+        self._lock = threading.RLock()
+        self._on = False
+        self._brightness = strip_config["LED_BRIGHTNESS"]
+        self._effect = None
+        self._args = {}
+        self._last_event_at = None
+        self._animation = None
+        self.animation_thread = None
 
         # Start with a startup animation and then clearing the strip
         self.run_startup_animation(self.strip_config["LED_BRIGHTNESS"])
-        
+        self._restore()
+
         # Start the sunset activation loop in a separate thread
-        sunset_provider = SunsetProvider(sunset_config, self.set_online_state)
-        self.sunset_activation_thread = threading.Thread(target=sunset_provider.auto_activate_and_deactivate)
+        sunset_provider = SunsetProvider(sunset_config, self.set_power)
+        self.sunset_activation_thread = threading.Thread(target=sunset_provider.auto_activate_and_deactivate, daemon=True)
         self.sunset_activation_thread.start()
         LOGGER.info("Started LED-Controller")
-        
+
     def run_startup_animation(self, brightness):
         self.clear_strip()
         color = (0, 255, 0)
@@ -58,144 +121,113 @@ class LEDController():
             self.strip.setPixelColor(i, dark)
         self.strip.show()
 
-    def get_online_state(self):
-        return self.isOnline
+    def start_effect(self, name: str, args: dict | None) -> None:
+        complete = validate_args(name, args)
+        with self._lock:
+            self._require_on()
+            self._stop_animation()
+            self._start_animation(name, complete)
+            self._effect, self._args = name, complete
+            self._save()
+        self._notify()
 
-    def set_online_state(self, value: bool):
-        """Sets whether or not this device should be considered online by other devices."""
-        try:
-            if self.isOnline != value:
-                self.isOnline = value
-                if value and self.paused_animation is not None:
-                    self._resume_animation()
-                elif not value and self.paused_animation is None:
-                    self._pause_animation()
-                return True
-        except Exception as e:
-            LOGGER.error("Error setting Online State:", str(e))
-        return False
+    def set_power(self, on: bool) -> None:
+        if not isinstance(on, bool):
+            raise CatalogueError("The power state must be true or false")
+        with self._lock:
+            if on == self._on:
+                return
+            self._on = on
+            if not on:
+                self._stop_animation()
+            elif self._effect is not None:
+                self._start_animation(self._effect, self._args)
+            self._save()
+        self._notify()
 
-    def _pause_animation(self):
-        self.paused_animation = self.current_animation
-        self._stop_current_animation()
-
-    def _resume_animation(self):
-        if self.paused_animation is not None:
-            self._start_animation(self.paused_animation)
-        self.paused_animation = None
-
-    def _stop_current_animation(self):
-        """Stops the currently running animation if any."""
-        if self.current_animation is not None:
-            self.current_animation.stop()
-            self.current_animation = None
-        self.animation_event.set()  # Signal that animation has stopped
-
-    def _start_animation(self, animation: Animation):
-        """Starts a new animation after stopping the current animation."""
-        self._stop_current_animation()
-        self.animation_event.wait()  # Wait for animation to stop
-        self.animation_event.clear()  # Reset the event for the next animation
-        self.current_animation = animation
-        animation_thread = threading.Thread(target=self.current_animation.start)
-        animation_thread.start()
-
-    def _is_animation_started(self):
-        """Returns True if an animation is currently running."""
-        return self.current_animation.isStarted()
-
-    def get_brightness(self):
-        """Returns the current strip's brightness level (between 0-255)."""
-        if self.isOnline:
-            return self.strip.getBrightness()
-        else:
-            return OFFLINE_ERROR
-
-    def set_brightness(self, brightness):
-        try:
-            if self.isOnline:
-                new_brightness = int(brightness)
-                if 0 <= new_brightness <= 255:
-                    self.strip.setBrightness(new_brightness)
-                    self.strip.show()
-                    return True
-                else:
-                    LOGGER.warn("Value not between allowed range")
-                    return False
+    def set_brightness(self, value: int) -> None:
+        if type(value) is not int or not 0 <= value <= MAX_BRIGHTNESS:
+            raise CatalogueError(f"brightness must be an integer from 0 to {MAX_BRIGHTNESS}")
+        with self._lock:
+            self._require_on()
+            redraw = self._effect in STATIC_EFFECTS and self.animation_thread is not None
+            if redraw:
+                self.animation_thread.join()
+            self._brightness = value
+            self.strip.setBrightness(value)
+            if redraw:
+                # No clear and no show before this, so the strip does not flicker.
+                self._start_animation(self._effect, self._args)
             else:
-                return OFFLINE_ERROR
-        except Exception as e:
-            LOGGER.error("Error setting brightness: ", str(e))
-            return False
+                self.strip.show()
+            self._save()
+        self._notify()
 
-    def _handle_animation(self, animation: Animation):
-        if self.isOnline:
-            self._start_animation(animation)
-            return self._is_animation_started()
-        else:
-            return OFFLINE_ERROR
+    def get_online_state(self) -> bool:
+        with self._lock:
+            return self._on
 
-    # Static Animations
-    def set_white(self):
-        return self._handle_animation(SetWhite(self.strip))
+    def get_brightness(self) -> int:
+        with self._lock:
+            self._require_on()
+            return self._brightness
 
-    def fill_color(self, red, green, blue):
-        return self._handle_animation(FillColor(self.strip, red, green, blue))
+    def snapshot(self) -> dict:
+        with self._lock:
+            return {
+                "version": state_store.VERSION,
+                "on": self._on,
+                "brightness": self._brightness,
+                "effect": self._effect,
+                "args": copy.deepcopy(self._args),
+                "last_event_at": self._last_event_at,
+            }
 
-    def custom_fill(self, red, green, blue, percentage):
-        return self._handle_animation(CustomFill(self.strip, red, green, blue, percentage))
+    def _require_on(self):
+        if not self._on:
+            raise StripOff()
 
-    # Special Animations
-    def blink(self, red, green, blue, blinking_speed):
-        return self._handle_animation(Blink(self.strip, red, green, blue, blinking_speed))
+    def _start_animation(self, name: str, args: dict):
+        self._animation = EFFECT_CLASSES[name](self.strip, **args)
+        self.animation_thread = threading.Thread(target=self._animation.start, daemon=True)
+        self.animation_thread.start()
 
-    def fade(self, from_red, from_green, from_blue, to_red, to_green, to_blue, steps, fading_speed):
-        return self._handle_animation(
-            Fade(self.strip, from_red, from_green, from_blue, to_red, to_green, to_blue, steps, fading_speed))
+    def _stop_animation(self):
+        if self._animation is None:
+            return
+        self._animation.stopAnimation = True
+        self.animation_thread.join()
+        self._animation = None
+        self.animation_thread = None
+        self.clear_strip()
 
-    def sparkle(self, red, green, blue, sparkle_count):
-        return self._handle_animation(Sparkle(self.strip, red, green, blue, sparkle_count))
+    def _restore(self):
+        state = state_store.load(self.state_path)
+        if state is None:
+            return
+        if state["brightness"] is not None:
+            self._brightness = state["brightness"]
+        self.strip.setBrightness(self._brightness)
+        if state["effect"] is not None:
+            try:
+                self._args = validate_args(state["effect"], state["args"])
+                self._effect = state["effect"]
+            except CatalogueError as error:
+                LOGGER.error("Discarding the saved effect: %s", error)
+        self._last_event_at = state["last_event_at"]
+        self._on = state["on"]
+        if self._on and self._effect is not None:
+            self._start_animation(self._effect, self._args)
+        self._save()
 
-    def scanner_effect(self, red, green, blue, scan_speed, tail_length):
-        return self._handle_animation(ScannerEffect(self.strip, red, green, blue, scan_speed, tail_length))
+    def _save(self):
+        state_store.save(self.state_path, self.snapshot())
 
-    def yoyo_theater(self, red, green, blue, yoyo_speed):
-        return self._handle_animation(YoyoTheater(self.strip, red, green, blue, yoyo_speed))
-
-    def breathing_effect(self, red, green, blue, breathing_duration):
-        return self._handle_animation(Breathing_Effect(self.strip, red, green, blue, breathing_duration))
-
-    def color_ripple(self, red, green, blue, ripple_speed):
-        return self._handle_animation(Color_Ripple(self.strip, red, green, blue, ripple_speed))
-    
-    # Custom Animations
-    def color_wipe(self, red, green, blue):
-        return self._handle_animation(Color_Wipe(self.strip, red, green, blue))
-
-    def theater_chase(self, red, green, blue):
-        return self._handle_animation(Theater_Chase(self.strip, red, green, blue))
-
-    def strobe(self, red, green, blue):
-        return self._handle_animation(Strobe(self.strip, red, green, blue))
-
-    def color_chase(self, red, green, blue):
-        return self._handle_animation(Color_Chase(self.strip, red, green, blue))
-
-    def custom_rainbow_cycle(self, colors):
-        return self._handle_animation(Custom_Rainbow_Cycle(self.strip, colors))
-    
-    #Standard Animations
-    def rainbow_cycle(self):
-        return self._handle_animation(Rainbow_Cycle(self.strip))
-
-    def rainbow_comet(self):
-        return self._handle_animation(Rainbow_Comet(self.strip))
-
-    def theater_chase_rainbow(self):
-        return self._handle_animation(Theater_Chase_Rainbow(self.strip))
-
-    def rainbow_bounce(self):
-        return self._handle_animation(Rainbow_Bounce(self.strip))
-
-    def random_bounce(self):
-        return self._handle_animation(Random_Bounce(self.strip))
+    def _notify(self):
+        # Called without the lock, so a listener may hand work to another thread that needs it.
+        if self.on_change is None:
+            return
+        try:
+            self.on_change()
+        except Exception:
+            LOGGER.exception("The state change listener failed")

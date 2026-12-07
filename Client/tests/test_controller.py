@@ -1,0 +1,365 @@
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from led.catalogue import EFFECTS, CatalogueError
+from led.controller import EFFECT_CLASSES, LEDController, StripOff
+from led.state_store import load
+from utils.utils import Color
+from websocket.websocket_handler import WebSocketHandlerClient
+
+ROOT = Path(__file__).resolve().parents[2]
+OFF_MESSAGE = "The LED-Strip is turned OFF!"
+
+
+@pytest.fixture
+def state_path(tmp_path):
+    return str(tmp_path / "saved_animation.json")
+
+
+@pytest.fixture
+def make_controller(strip_config, state_path, monkeypatch):
+    monkeypatch.setattr(LEDController, "run_startup_animation", lambda self, brightness: None)
+    controllers = []
+
+    def make():
+        controller = LEDController(strip_config, {"disable_provider": True}, state_path)
+        controller.sunset_activation_thread.join(timeout=5)
+        controllers.append(controller)
+        return controller
+
+    yield make
+    for controller in controllers:
+        controller.on_change = None
+        controller.set_power(False)
+
+
+@pytest.fixture
+def controller(make_controller):
+    return make_controller()
+
+
+@pytest.fixture
+def handler(controller):
+    return WebSocketHandlerClient("test", "127.0.0.1", "1", controller)
+
+
+def write(path, data):
+    with open(path, "w", encoding="utf-8") as file:
+        file.write(data if isinstance(data, str) else json.dumps(data))
+
+
+def pixels(controller):
+    controller.animation_thread.join(timeout=5)
+    return [controller.strip.getPixelColor(i) for i in range(controller.strip.numPixels())]
+
+
+def test_effect_classes_cover_the_catalogue():
+    assert EFFECT_CLASSES.keys() == EFFECTS.keys()
+
+
+@pytest.mark.parametrize("content", ["{trunc", "[]", "null", '{"version": 2, "brightness": "x"}'])
+def test_bad_file_is_discarded(content, make_controller, state_path):
+    write(state_path, content)
+    assert make_controller().snapshot()["effect"] is None
+    assert not os.path.exists(state_path) or load(state_path) is not None
+
+
+@pytest.mark.parametrize("effect,args", [
+    ("blink", {"blinking_speed": "x"}),
+    ("blink", {"extra": 1}),
+    ("nope", {}),
+])
+def test_saved_effect_with_bad_arguments_is_dropped(effect, args, make_controller, state_path):
+    write(state_path, {"type": "special", "animation_name": effect, "args": args, "brightness": 90})
+    state = make_controller().snapshot()
+    assert (state["effect"], state["args"], state["brightness"]) == (None, {}, 90)
+    assert load(state_path) == state
+
+
+def test_failed_effect_is_not_saved(controller):
+    controller.set_power(True)
+    controller.start_effect("custom_color", {"red": 1, "green": 2, "blue": 3})
+    with pytest.raises(CatalogueError):
+        controller.start_effect("blink", {"blinking_speed": "x"})
+    assert load(controller.state_path)["effect"] == "custom_color"
+    assert pixels(controller)[0] == Color(1, 2, 3)
+
+
+def test_start_effect_saves_complete_arguments(controller):
+    controller.set_power(True)
+    controller.start_effect("blink", None)
+    assert load(controller.state_path)["args"] == {"red": 255, "green": 147, "blue": 41, "blinking_speed": 2}
+
+
+def test_snapshot_is_a_copy(controller):
+    controller.set_power(True)
+    controller.start_effect("custom_rainbow_cycle", None)
+    controller.snapshot()["args"]["colors"][0][0] = 7
+    assert controller.snapshot()["args"]["colors"][0][0] == 255
+
+
+def test_off_rejects_commands(controller):
+    with pytest.raises(StripOff, match=OFF_MESSAGE):
+        controller.start_effect("white", None)
+    with pytest.raises(StripOff):
+        controller.set_brightness(10)
+    with pytest.raises(StripOff):
+        controller.get_brightness()
+
+
+@pytest.mark.parametrize("value", ["100", 1.5, True, None, -1, 256])
+def test_set_brightness_rejects(controller, value):
+    controller.set_power(True)
+    with pytest.raises(CatalogueError):
+        controller.set_brightness(value)
+    assert controller.get_brightness() == 200
+
+
+@pytest.mark.parametrize("value", [1, "true", None])
+def test_set_power_rejects_non_bool(controller, value):
+    with pytest.raises(CatalogueError):
+        controller.set_power(value)
+
+
+def test_set_power_twice_succeeds(controller):
+    changes = []
+    controller.on_change = lambda: changes.append(controller.snapshot()["on"])
+    controller.set_power(True)
+    controller.set_power(True)
+    controller.set_power(False)
+    controller.set_power(False)
+    assert changes == [True, False]
+
+
+def test_on_change_follows_each_change(controller):
+    changes = []
+    controller.set_power(True)
+    controller.on_change = lambda: changes.append(1)
+    controller.set_brightness(5)
+    controller.start_effect("white", None)
+    assert len(changes) == 2
+
+
+def test_on_change_runs_outside_the_lock(controller):
+    seen = []
+
+    def on_change():
+        reader = threading.Thread(target=lambda: seen.append(controller.snapshot()["on"]))
+        reader.start()
+        reader.join(timeout=2)
+
+    controller.on_change = on_change
+    controller.set_power(True)
+    assert seen == [True]
+
+
+def test_failing_on_change_does_not_fail_the_command(controller):
+    def broken():
+        raise RuntimeError("boom")
+
+    controller.on_change = broken
+    controller.set_power(True)
+    assert controller.get_online_state() is True
+
+
+def test_power_off_clears_and_power_on_resumes(controller):
+    controller.set_power(True)
+    controller.start_effect("custom_color", {"red": 1, "green": 2, "blue": 3})
+    controller.set_power(False)
+    assert not any(controller.strip.getPixelColor(i) for i in range(30))
+    controller.set_power(True)
+    assert set(pixels(controller)) == {Color(1, 2, 3)}
+
+
+def test_restart_restores_off_state(make_controller):
+    first = make_controller()
+    first.set_power(True)
+    first.set_brightness(90)
+    first.set_power(False)
+    second = make_controller()
+    assert second.snapshot()["on"] is False and second.snapshot()["brightness"] == 90
+    assert second.strip.getBrightness() == 90
+
+
+def test_restored_off_strip_holds_the_effect(make_controller):
+    first = make_controller()
+    first.set_power(True)
+    first.start_effect("custom_color", {"red": 1, "green": 2, "blue": 3})
+    first.set_power(False)
+    second = make_controller()
+    assert second.animation_thread is None
+    second.set_power(True)
+    assert set(pixels(second)) == {Color(1, 2, 3)}
+
+
+@pytest.mark.parametrize("legacy_type,name,args", [
+    ("start", "custom_color", {"red": 1, "green": 2, "blue": 3}),
+    ("standard", "rainbow_cycle", None),
+    ("custom", "color_wipe", {"red": 1, "green": 2, "blue": 3}),
+    ("special", "blink", {"red": 1, "green": 2, "blue": 3, "blinking_speed": 2}),
+])
+def test_legacy_file_is_restored(legacy_type, name, args, make_controller, state_path):
+    legacy = {"type": legacy_type, "animation_name": name, "brightness": 90}
+    if args is not None:
+        legacy["args"] = args
+    write(state_path, legacy)
+    controller = make_controller()
+    state = controller.snapshot()
+    assert (state["on"], state["effect"], state["args"], state["brightness"]) == (True, name, args or {}, 90)
+    assert controller.animation_thread is not None
+    assert load(state_path) == state
+
+
+def test_legacy_offline_brightness_string_uses_config_default(make_controller, state_path):
+    write(state_path, {"type": "standard", "animation_name": "rainbow_cycle", "brightness": OFF_MESSAGE})
+    assert make_controller().snapshot()["brightness"] == 200
+
+
+def test_last_event_at_survives_a_restart(make_controller, state_path):
+    stored = {"version": 2, "on": False, "brightness": 5, "effect": None, "args": {}, "last_event_at": "x"}
+    write(state_path, stored)
+    make_controller().set_power(True)
+    assert load(state_path)["last_event_at"] == "x"
+
+
+def test_save_error_does_not_fail_the_command(controller, monkeypatch):
+    def fail(*args):
+        raise OSError("read-only")
+
+    monkeypatch.setattr(os, "replace", fail)
+    controller.set_power(True)
+    controller.set_brightness(10)
+    controller.start_effect("white", None)
+    assert controller.snapshot()["effect"] == "white"
+
+
+@pytest.mark.parametrize("name,args", [
+    ("white", None),
+    ("custom_color", {"red": 255, "green": 255, "blue": 255}),
+    ("custom_fill", {"red": 1, "green": 2, "blue": 3, "percentage": 100}),
+])
+def test_static_effect_is_redrawn_after_brightness_change(controller, name, args):
+    controller.set_power(True)
+    controller.set_brightness(100)
+    controller.start_effect(name, args)
+    before = pixels(controller)
+    for i in range(30):
+        controller.strip.setPixelColor(i, 0)
+    controller.set_brightness(200)
+    after = pixels(controller)
+    expected = before[0] if name == "custom_fill" else Color(161, 161, 161)
+    assert set(after) == {expected}
+    controller.set_brightness(100)
+    assert pixels(controller) == before
+
+
+def test_concurrent_power_and_effect_leave_one_thread(controller):
+    baseline = threading.active_count()
+    errors = []
+
+    def power():
+        for i in range(50):
+            controller.set_power(i % 2 == 0)
+        controller.set_power(True)
+
+    def effect():
+        for _ in range(50):
+            try:
+                controller.start_effect("rainbow_cycle", None)
+            except StripOff:
+                pass
+            except Exception as error:
+                errors.append(error)
+
+    threads = [threading.Thread(target=power), threading.Thread(target=effect)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=60)
+    assert not any(thread.is_alive() for thread in threads)
+    assert not errors
+    assert threading.active_count() <= baseline + 1
+    controller.set_power(False)
+    assert threading.active_count() == baseline
+
+
+def test_stop_before_the_thread_runs_is_not_lost(strip):
+    animation = EFFECT_CLASSES["rainbow_cycle"](strip)
+    animation.stopAnimation = True
+    thread = threading.Thread(target=animation.start, daemon=True)
+    thread.start()
+    thread.join(timeout=2)
+    assert not thread.is_alive()
+
+
+def test_yoyo_theater_stops_quickly_on_a_short_strip(strip_config, make_controller):
+    strip_config["LED_COUNT"] = 8
+    controller = make_controller()
+    controller.set_power(True)
+    controller.start_effect("yoyo_theater", {"yoyo_speed": 5000})
+    time.sleep(0.2)
+    thread = controller.animation_thread
+    started = time.monotonic()
+    controller.set_power(False)
+    assert time.monotonic() - started < 1
+    assert not thread.is_alive()
+
+
+@pytest.mark.parametrize("command", [
+    "start_static_animation",
+    "start_standard_animation",
+    "start_custom_animation",
+    "start_special_animation",
+])
+def test_dispatch_starts_an_effect(handler, command):
+    handler.dispatch_command("set_online_state", {"value": True})
+    response = handler.dispatch_command(command, {"animation_name": "rainbow_cycle"})
+    assert response == {"status": "success", "message": "request completed", "data": True}
+
+
+@pytest.mark.parametrize("command,data", [
+    ("start_special_animation", {"animation_name": "blink", "args": {"zzz": 1}}),
+    ("start_special_animation", {"args": {}}),
+    ("start_special_animation", {"animation_name": "blink", "zzz": 1}),
+    ("set_brightness", {"brightness": "x"}),
+    ("set_brightness", None),
+    ("set_online_state", {"value": None}),
+    ("set_online_state", [1]),
+    (["set_online_state"], {}),
+    ("nope", {}),
+])
+def test_dispatch_returns_error_instead_of_raising(handler, command, data):
+    handler.dispatch_command("set_online_state", {"value": True})
+    assert handler.dispatch_command(command, data)["status"] == "error"
+
+
+def test_dispatch_off_strip_message(handler):
+    expected = {"status": "error", "message": "Something went wrong", "data": OFF_MESSAGE}
+    assert handler.dispatch_command("set_brightness", {"brightness": 1}) == expected
+    assert handler.dispatch_request("get_brightness") == expected
+    assert handler.dispatch_request("get_online_state")["status"] == "success"
+
+
+@pytest.mark.parametrize("request_name", ["get_brightness", ["get_brightness"]])
+def test_dispatch_request_catches_everything(handler, monkeypatch, request_name):
+    def broken():
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(handler.led_controller, "get_brightness", broken)
+    assert handler.dispatch_request(request_name)["status"] == "error"
+
+
+def test_fatal_error_exits_with_code_1(tmp_path):
+    client = tmp_path / "Client"
+    shutil.copytree(ROOT / "Client", client, ignore=shutil.ignore_patterns("config.json", "logs", "__pycache__"))
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "tests" / "fakes")}
+    result = subprocess.run([sys.executable, "main.py"], cwd=client, env=env, capture_output=True, timeout=30)
+    assert result.returncode == 1

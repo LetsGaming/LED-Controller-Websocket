@@ -3,55 +3,10 @@ import time
 import pytest
 
 import utils.utils
-from led.animations.customAnimations import (
-    Color_Chase,
-    Color_Wipe,
-    Custom_Rainbow_Cycle,
-    Strobe,
-    Theater_Chase,
-)
-from led.animations.specialAnimations import (
-    Blink,
-    Breathing_Effect,
-    Color_Ripple,
-    Fade,
-    ScannerEffect,
-    Sparkle,
-    YoyoTheater,
-)
-from led.animations.standardAnimations import (
-    Rainbow_Bounce,
-    Rainbow_Comet,
-    Rainbow_Cycle,
-    Random_Bounce,
-    Theater_Chase_Rainbow,
-)
-from led.animations.staticAnimations import CustomFill, FillColor, SetWhite
+from led.animations.customAnimations import Theater_Chase
+from led.animations.specialAnimations import Breathing_Effect, ScannerEffect, YoyoTheater
 from led.catalogue import EFFECTS, validate_args
-
-CLASSES = {
-    "white": SetWhite,
-    "custom_color": FillColor,
-    "custom_fill": CustomFill,
-    "rainbow_cycle": Rainbow_Cycle,
-    "rainbow_comet": Rainbow_Comet,
-    "theater_chase_rainbow": Theater_Chase_Rainbow,
-    "rainbow_bounce": Rainbow_Bounce,
-    "random_bounce": Random_Bounce,
-    "color_wipe": Color_Wipe,
-    "theater_chase": Theater_Chase,
-    "strobe": Strobe,
-    "color_chase": Color_Chase,
-    "custom_rainbow_cycle": Custom_Rainbow_Cycle,
-    "blink": Blink,
-    "fade": Fade,
-    "sparkle": Sparkle,
-    "scanner_effect": ScannerEffect,
-    "yoyo_theater": YoyoTheater,
-    "breathing_effect": Breathing_Effect,
-    "color_ripple": Color_Ripple,
-}
-
+from led.controller import EFFECT_CLASSES
 
 @pytest.fixture
 def strip_config(strip_config):
@@ -71,7 +26,7 @@ def checked_channels(monkeypatch):
 
 
 def build(name, strip, args):
-    return CLASSES[name](strip, **args)
+    return EFFECT_CLASSES[name](strip, **args)
 
 
 def run_briefly(monkeypatch, animation, shows=5):
@@ -91,10 +46,6 @@ def run_briefly(monkeypatch, animation, shows=5):
 def assert_no_errors(caplog, capsys):
     assert not [r for r in caplog.records if r.levelname == "ERROR"]
     assert "Something went wrong" not in capsys.readouterr().out
-
-
-def test_classes_cover_the_catalogue():
-    assert CLASSES.keys() == EFFECTS.keys()
 
 
 @pytest.mark.parametrize("name", sorted(EFFECTS))
@@ -140,6 +91,20 @@ def test_scanner_tail_stops_on_request(strip, monkeypatch):
     monkeypatch.setattr(strip, "setPixelColor", set_pixel_color)
     run_briefly(monkeypatch, animation)
     assert len([color for color in writes if color]) == 1
+
+
+def test_yoyo_sleeps_in_short_slices(strip, monkeypatch):
+    animation = YoyoTheater(strip, 1, 2, 3, 5000)
+    sleeps = []
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) == 3:
+            animation.stopAnimation = True
+
+    monkeypatch.setattr(time, "sleep", sleep)
+    animation.start()
+    assert len(sleeps) == 3 and max(sleeps) <= 0.1
 
 
 def test_failure_is_logged(strip, monkeypatch, caplog):

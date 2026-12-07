@@ -1,13 +1,11 @@
 import asyncio
 import json
-import os
 import websockets
 from utils.logger import LOGGER
-from led.controller import LEDController, OFFLINE_ERROR
+from led.catalogue import CatalogueError
+from led.controller import LEDController, StripOff
 
 from websocket.responses import *
-
-SAVE_PATH =  os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'saved_animation.json')
 
 class WebSocketHandlerClient:
     """
@@ -32,49 +30,13 @@ class WebSocketHandlerClient:
         
         # Map command names to handler methods
         self.handlers = {
-            'set_online_state': self.led_controller.set_online_state,
-            'set_brightness': self.led_controller.set_brightness,
-            'start_static_animation': self.start_static_animation,
-            'start_standard_animation': self.start_standard_animation,
-            'start_custom_animation': self.start_custom_animation,
-            'start_special_animation': self.start_special_animation
+            'set_online_state': self._set_online_state,
+            'set_brightness': self._set_brightness,
+            'start_static_animation': self._start_animation,
+            'start_standard_animation': self._start_animation,
+            'start_custom_animation': self._start_animation,
+            'start_special_animation': self._start_animation
         }
-
-        # Map standard animation names to methods
-        self.static_animations = {
-            'white': self.led_controller.set_white,
-            'custom_color': self.led_controller.fill_color,
-            'custom_fill': self.led_controller.custom_fill,
-        }
-        
-        self.standard_animations = {
-            'rainbow_cycle': self.led_controller.rainbow_cycle,
-            'rainbow_comet': self.led_controller.rainbow_comet,
-            'theater_chase_rainbow': self.led_controller.theater_chase_rainbow,
-            'rainbow_bounce': self.led_controller.rainbow_bounce,
-            'random_bounce': self.led_controller.random_bounce
-        }
-
-        # Map custom and special animation names to methods
-        self.custom_animations = {
-            'color_wipe': self.led_controller.color_wipe,
-            'theater_chase': self.led_controller.theater_chase,
-            'strobe': self.led_controller.strobe,
-            'color_chase': self.led_controller.color_chase,
-            'custom_rainbow_cycle': self.led_controller.custom_rainbow_cycle,
-        }
-        
-        self.special_animations = {
-            'blink': self.led_controller.blink,
-            'fade': self.led_controller.fade,
-            'sparkle': self.led_controller.sparkle,
-            'scanner_effect': self.led_controller.scanner_effect,
-            'yoyo_theater': self.led_controller.yoyo_theater,
-            'breathing_effect': self.led_controller.breathing_effect,
-            'color_ripple': self.led_controller.color_ripple,
-        }
-        
-        self._load_animation_from_file()
         
     async def connect(self):
         """
@@ -185,19 +147,23 @@ class WebSocketHandlerClient:
             'get_brightness': self.led_controller.get_brightness
         }
 
-        # Check if the request name is valid
-        if request_name not in handlers:
-            LOGGER.error('Unknown request: %s', request_name)
-            return RequestResponses.create_error_response(Errors.UNKNOWN_REQUEST)
+        try:
+            # Check if the request name is valid
+            if request_name not in handlers:
+                LOGGER.error('Unknown request: %s', request_name)
+                return RequestResponses.create_error_response(Errors.UNKNOWN_REQUEST)
 
-        # Call the appropriate handler and return its response
-        strip_response = handlers[request_name]()
-        if strip_response == OFFLINE_ERROR:
-            LOGGER.error('Error: %s', strip_response)
-            return RequestResponses.create_error_response(Errors.GENERAL_ERROR, strip_response)
-        else:
-            LOGGER.info('Request completed successfully')
-            return RequestResponses.create_success_response(Successes.REQUEST_SUCCESS, strip_response)
+            # Call the appropriate handler and return its response
+            strip_response = handlers[request_name]()
+        except StripOff as e:
+            LOGGER.error('Error: %s', e)
+            return RequestResponses.create_error_response(Errors.GENERAL_ERROR, str(e))
+        except Exception:
+            LOGGER.exception('Request failed: %s', request_name)
+            return RequestResponses.create_error_response(Errors.GENERAL_ERROR)
+
+        LOGGER.info('Request completed successfully')
+        return RequestResponses.create_success_response(Successes.REQUEST_SUCCESS, strip_response)
 
     def dispatch_command(self, command_name, args):
         """
@@ -210,103 +176,29 @@ class WebSocketHandlerClient:
         Returns:
             dict: The response from the LED controller.
         """
-        # Check if the command name is valid
-        if command_name not in self.handlers:
-            LOGGER.error('Unknown command: %s', command_name)
-            return CommandResponses.create_error_response(Errors.UNKNOWN_COMMAND)
-
-        # Call the appropriate handler and return its response
-        strip_response = self.handlers[command_name](**args)
-        if strip_response == OFFLINE_ERROR:
-            LOGGER.error('Error: %s', strip_response)
-            return CommandResponses.create_error_response(Errors.GENERAL_ERROR, strip_response)
-        else:
-            LOGGER.info('Request completed successfully')
-            return CommandResponses.create_success_response(Successes.REQUEST_SUCCESS, strip_response)
-    
-    def _check_animation_name(self, name, animations):
-        if not name:
-            LOGGER.error('No animation name provided')
-            return CommandResponses.create_error_response(Errors.MISSING_ARGUMENT, 'animation_name')
-        
-        if name not in animations:
-            LOGGER.error('Unknown animation: %s', name)
-            return CommandResponses.create_error_response(Errors.UNKNOWN_ANIMATION)
-    
-    def start_static_animation(self, **data):
-        animation_name = data['animation_name']
-        args = data['args']
-        name_check = self._check_animation_name(animation_name, self.static_animations)
-        if name_check:
-            return name_check
-        
-        self._save_animation_to_file(data, 'start')
-        return self.static_animations[animation_name](**args)
-    
-    def start_standard_animation(self, animation_name):
-        name_check = self._check_animation_name(animation_name, self.standard_animations)
-        if name_check:
-            return name_check
-        
-        self._save_animation_to_file({'animation_name': animation_name}, 'standard')
-        return self.standard_animations[animation_name]()
-
-    def start_custom_animation(self, **data):
-        animation_name = data['animation_name']
-        args = data['args']
-        name_check = self._check_animation_name(animation_name, self.custom_animations)
-        if name_check:
-            return name_check
-        
-        self._save_animation_to_file(data, 'custom')
-        return self.custom_animations[animation_name](**args)
-
-    def start_special_animation(self, **data):
-        animation_name = data['animation_name']
-        args = data['args']
-        name_check = self._check_animation_name(animation_name, self.special_animations)
-        if name_check:
-            return name_check
-        
-        self._save_animation_to_file(data, 'special')
-        return self.special_animations[animation_name](**args)
-        
-    def _save_animation_to_file(self, animation_data: dict, type: str):
-        LOGGER.info("Saving animation to json")
-        data = animation_data
-        data['type'] = type
-        data['brightness'] = self.led_controller.get_brightness()
-        with open(SAVE_PATH, 'w') as f:
-            json.dump(data, f, indent=4)
-            
-    def _load_animation_from_file(self):
         try:
-            with open(SAVE_PATH, 'r') as f:
-                data = json.load(f)
-                if not data:
-                    return
-                
-                self.__handle_loaded_data(data)
-                    
-        except FileNotFoundError:
-            pass
-    
-    def __handle_loaded_data(self, data):
-        self.led_controller.set_online_state(True)
-                
-        animation_type = data['type']
-        if not animation_type:
-            LOGGER.error('Missing animation type when handling loaded data')
-        del data['type']
-        
-        self.led_controller.set_brightness(data['brightness'])
-        del data['brightness']
-        
-        LOGGER.info('Starting animation: %s', animation_type)
-        if animation_type == 'standard':
-            animation_name = data['animation_name']
-            self.start_standard_animation(animation_name)
-        elif animation_type == 'custom':
-            self.start_custom_animation(**data)
-        elif animation_type == 'special':
-            self.start_special_animation(**data)
+            # Check if the command name is valid
+            if command_name not in self.handlers:
+                LOGGER.error('Unknown command: %s', command_name)
+                return CommandResponses.create_error_response(Errors.UNKNOWN_COMMAND)
+
+            # Call the appropriate handler
+            self.handlers[command_name](**args)
+        except (CatalogueError, StripOff) as e:
+            LOGGER.error('Error: %s', e)
+            return CommandResponses.create_error_response(Errors.GENERAL_ERROR, str(e))
+        except Exception:
+            LOGGER.exception('Command failed: %s', command_name)
+            return CommandResponses.create_error_response(Errors.GENERAL_ERROR)
+
+        LOGGER.info('Request completed successfully')
+        return CommandResponses.create_success_response(Successes.REQUEST_SUCCESS, True)
+
+    def _set_online_state(self, value):
+        self.led_controller.set_power(value)
+
+    def _set_brightness(self, brightness):
+        self.led_controller.set_brightness(brightness)
+
+    def _start_animation(self, animation_name=None, args=None):
+        self.led_controller.start_effect(animation_name, args)
