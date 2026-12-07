@@ -5,6 +5,7 @@ export const strings = {
   appTitle: 'Strips',
   unknownStrip: 'Strip',
   back: 'Back',
+  notSet: 'Not set',
   allOn: 'All on',
   allOff: 'All off',
   noStrips: 'No strips connected',

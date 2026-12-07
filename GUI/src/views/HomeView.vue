@@ -38,7 +38,8 @@
 
 <script setup lang="ts">
 import { IonContent, IonPage, useIonRouter } from '@ionic/vue'
-import { reactive } from 'vue'
+import { reactive, watch } from 'vue'
+import type { ApiError } from '../api/client'
 import InlineMessage from '../components/InlineMessage.vue'
 import StripTile from '../components/StripTile.vue'
 import { useViewPolling } from '../lib/useViewPolling'
@@ -47,7 +48,7 @@ import { messageFor, strings } from '../strings'
 
 const { strips, serverDown, loaded, freshness, updatedAt, refresh, refreshOne, setPower } = useStrips()
 const router = useIonRouter()
-const errors = reactive(new Map<string, string>())
+const errors = reactive(new Map<string, ApiError>())
 
 useViewPolling(() => {
   errors.clear()
@@ -57,17 +58,26 @@ useViewPolling(() => {
 async function power(id: string, on: boolean): Promise<void> {
   errors.delete(id)
   const error = await setPower(id, on)
-  if (error) errors.set(id, messageFor(error))
+  if (error) errors.set(id, error)
 }
 
-function retry(id: string): void {
+async function retry(id: string): Promise<void> {
   errors.delete(id)
-  void refreshOne(id)
+  await refreshOne(id)
+  if (freshness(id) === 'failed') await refresh()
 }
 
-// The server-down message already covers every tile that does not respond.
-const message = (id: string) =>
-  errors.get(id) ?? (!serverDown.value && freshness(id) === 'failed' ? strings.checkStrip : null)
+// An unreachable command is old news once the server state changes.
+watch(serverDown, () => {
+  for (const [id, error] of errors) if (error.kind === 'unreachable') errors.delete(id)
+})
+
+// The server-down message already covers an unreachable command and a tile that does not respond.
+function message(id: string): string | null {
+  const error = errors.get(id)
+  if (error && !(serverDown.value && error.kind === 'unreachable')) return messageFor(error)
+  return !serverDown.value && freshness(id) === 'failed' ? strings.checkStrip : null
+}
 </script>
 
 <style scoped>

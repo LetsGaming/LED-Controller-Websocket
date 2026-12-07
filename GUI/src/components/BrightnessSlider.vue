@@ -10,8 +10,8 @@
       class="led-range"
       min="0"
       max="100"
-      :value="percent ?? 0"
-      :aria-valuetext="percent === null ? undefined : `${percent}%`"
+      :value="percent ?? UNSET_POSITION"
+      :aria-valuetext="percent === null ? strings.notSet : `${percent}%`"
       :style="rangeFill(percent, 0, 100)"
       :disabled="disabled"
       v-on="listeners"
@@ -24,6 +24,9 @@ import { useId } from 'vue'
 import { brightnessToPercent, percentToBrightness } from '../lib/color'
 import { rangeFill, useRange } from '../lib/useRange'
 import { strings } from '../strings'
+
+// Without a value the thumb must not look like 0%.
+const UNSET_POSITION = 50
 
 const props = defineProps<{ value: number | null; disabled?: boolean }>()
 const emit = defineEmits<{ commit: [value: number] }>()

@@ -41,3 +41,29 @@ export const defaultParams = (effect: EffectSpec): Params => ({
   ...colorDefaults[effect.color],
   ...Object.fromEntries(effect.params.map((param) => [param.name, param.default])),
 })
+
+const CHANNEL_MAX = 255
+const MIN_COLORS = 2
+const MAX_COLORS = 8
+
+const isInt = (value: unknown, min: number, max: number): boolean =>
+  Number.isInteger(value) && (value as number) >= min && (value as number) <= max
+
+const isColors = (value: unknown): boolean =>
+  Array.isArray(value) &&
+  value.length >= MIN_COLORS &&
+  value.length <= MAX_COLORS &&
+  value.every((rgb) => Array.isArray(rgb) && rgb.length === 3 && rgb.every((channel) => isInt(channel, 0, CHANNEL_MAX)))
+
+/** Only the entries that the effect accepts: the server rejects a whole command for one bad value. */
+export function validParams(effect: EffectSpec, params: Params): Params {
+  const known = Object.keys(defaultParams(effect))
+  return Object.fromEntries(
+    Object.entries(params).filter(([key, value]) => {
+      if (!known.includes(key)) return false
+      if (key === 'colors') return isColors(value)
+      const range = effect.params.find(({ name }) => name === key)
+      return isInt(value, range?.min ?? 0, range?.max ?? CHANNEL_MAX)
+    }),
+  )
+}

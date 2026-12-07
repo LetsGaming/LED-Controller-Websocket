@@ -91,4 +91,59 @@ describe('AllStripsView', () => {
     expect(button(wrapper, 'Blink').attributes('aria-pressed')).toBe('true')
     expect(wrapper.text()).toContain('Speed')
   })
+
+  const slide = async (wrapper: View, value: number) => {
+    const input = wrapper.get<HTMLInputElement>('input[type="range"]')
+    input.element.value = String(value)
+    await input.trigger('input')
+    await input.trigger('change')
+    await flushPromises()
+  }
+  const deferred = () => {
+    let resolve!: (value: unknown) => void
+    const promise = new Promise((done) => (resolve = done))
+    return { promise, resolve }
+  }
+
+  it('keeps the failures of one command when another one follows', async () => {
+    api.allPower.mockResolvedValue(mixed)
+    const wrapper = await open()
+    await press(wrapper, strings.allOff)
+    await slide(wrapper, 40)
+    expect(alerts(wrapper)).toHaveLength(2)
+  })
+
+  it('ignores an older answer that arrives last', async () => {
+    const first = deferred()
+    const second = deferred()
+    api.allBrightness.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const wrapper = await open()
+    await slide(wrapper, 20)
+    await slide(wrapper, 80)
+    second.resolve(ok)
+    await flushPromises()
+    first.resolve(mixed)
+    await flushPromises()
+    expect(alerts(wrapper)).toHaveLength(0)
+    expect(wrapper.get('output').text()).toBe('80%')
+  })
+
+  it('does not let an older color answer replace a newer one', async () => {
+    const first = deferred()
+    api.allEffect.mockReturnValueOnce(first.promise)
+    const wrapper = await open()
+    await press(wrapper, strings.colorNames.red)
+    await press(wrapper, strings.colorNames.blue)
+    first.resolve(ok)
+    await flushPromises()
+    expect(button(wrapper, strings.colorNames.blue).attributes('aria-pressed')).toBe('true')
+  })
+
+  it('places the unused brightness in the middle, without a figure', async () => {
+    const wrapper = await open()
+    const input = wrapper.get<HTMLInputElement>('input[type="range"]')
+    expect(input.element.value).toBe('50')
+    expect(input.attributes('aria-valuetext')).toBe(strings.notSet)
+    expect(wrapper.text()).not.toContain('%')
+  })
 })

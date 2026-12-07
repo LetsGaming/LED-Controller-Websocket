@@ -54,7 +54,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { colorParams, colorSlots, defaultParams, slotColor } from '../lib/effectColors'
+import { colorParams, colorSlots, defaultParams, slotColor, validParams } from '../lib/effectColors'
 import { loadParams, saveParams } from '../lib/effectMemory'
 import { useRemount } from '../lib/useRemount'
 import { useEffects } from '../state/effects'
@@ -94,7 +94,7 @@ const values = computed<Record<string, unknown>>(() => {
   if (!spec.value) return {}
   const { name } = spec.value
   const base = name === props.effect ? props.params : loadParams(props.memoryId, name)
-  return { ...defaultParams(spec.value), ...base, ...draft.value }
+  return { ...defaultParams(spec.value), ...validParams(spec.value, base), ...draft.value }
 })
 
 async function send(effect: string, params: Record<string, unknown>): Promise<void> {
@@ -111,7 +111,8 @@ async function send(effect: string, params: Record<string, unknown>): Promise<vo
 function select(name: string): void {
   chosen.value = name
   draft.value = {}
-  void send(name, loadParams(props.memoryId, name))
+  const effect = effects.value!.find((item) => item.name === name)!
+  void send(name, validParams(effect, loadParams(props.memoryId, name)))
 }
 
 function change(patch: Record<string, unknown>): void {

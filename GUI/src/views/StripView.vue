@@ -62,6 +62,7 @@ import { useStateLines } from '../lib/useStateLines'
 import { useViewPolling } from '../lib/useViewPolling'
 import { useStrips } from '../state/strips'
 import { messageFor, strings } from '../strings'
+import type { Strip } from '../types'
 
 type Area = 'power' | 'brightness' | 'light'
 
@@ -70,7 +71,8 @@ const { serverDown } = store
 // Read once: the route changes while Ionic still holds this page.
 const id = String(useRoute().params.id)
 
-const strip = computed(() => store.strips.value.find((item) => item.id === id))
+// The list drops a strip that disconnects; this screen keeps what it last showed.
+const strip = computed<Strip | undefined>((last) => store.strips.value.find((item) => item.id === id) ?? last)
 const name = computed(() => strip.value?.name ?? strings.unknownStrip)
 const status = computed(() => store.freshness(id))
 const { hasValue, lines } = useStateLines(() => ({
@@ -86,7 +88,7 @@ const { revision, root, remount } = useRemount()
 async function read(): Promise<void> {
   await store.refreshOne(id)
   // A single read cannot tell a missing strip from a missing server; the list can.
-  if (store.freshness(id) === 'failed') await store.refresh()
+  if (serverDown.value || store.freshness(id) === 'failed') await store.refresh()
 }
 
 useViewPolling(() => {

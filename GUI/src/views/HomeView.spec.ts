@@ -94,4 +94,30 @@ describe('HomeView', () => {
     expect(api.getStrip).toHaveBeenCalledTimes(2)
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
+
+  it('asks for the list when a single read fails on retry', async () => {
+    api.setPower.mockRejectedValue(await failure('http', 'strip_timeout'))
+    api.getStrip.mockRejectedValue(await failure('http', 'unknown_strip'))
+    const wrapper = await open()
+    await button(wrapper, strings.power('Desk')).trigger('click')
+    await flushPromises()
+    await button(wrapper, strings.retry).trigger('click')
+    await flushPromises()
+    expect(api.listStrips).toHaveBeenCalledTimes(2)
+  })
+
+  it('says once that the server is gone after a power press, and drops it on recovery', async () => {
+    const wrapper = await open()
+    api.setPower.mockRejectedValue(await failure('unreachable'))
+    api.listStrips.mockRejectedValue(await failure('unreachable'))
+    for (let press = 0; press < 2; press++) {
+      await button(wrapper, strings.power('Desk')).trigger('click')
+      await flushPromises()
+      expect(wrapper.text().split(strings.serverDown)).toHaveLength(2)
+    }
+    api.listStrips.mockResolvedValue([strip('a', 'Desk')])
+    await button(wrapper, strings.retry).trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain(strings.serverDown)
+  })
 })

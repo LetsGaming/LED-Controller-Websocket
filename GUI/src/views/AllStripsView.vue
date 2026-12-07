@@ -10,19 +10,19 @@
               <button type="button" class="led-button" @click="power(true)">{{ strings.allOn }}</button>
               <button type="button" class="led-button" @click="power(false)">{{ strings.allOff }}</button>
             </div>
-            <template v-if="error?.area === 'power'">
-              <InlineMessage v-for="(text, index) in error.texts" :key="index" :text="text" />
+            <template v-if="errors.power">
+              <InlineMessage v-for="(text, index) in errors.power" :key="index" :text="text" />
             </template>
             <BrightnessSlider :key="revision" :value="sentBrightness" @commit="brightness" />
-            <template v-if="error?.area === 'brightness'">
-              <InlineMessage v-for="(text, index) in error.texts" :key="index" :text="text" />
+            <template v-if="errors.brightness">
+              <InlineMessage v-for="(text, index) in errors.brightness" :key="index" :text="text" />
             </template>
           </div>
 
           <div class="led-column">
             <LightPanel memory-id="all" :rgb="sent.rgb" :effect="sent.effect" :params="sent.params" :run="light">
-              <template v-if="error?.area === 'light'">
-                <InlineMessage v-for="(text, index) in error.texts" :key="index" :text="text" />
+              <template v-if="errors.light">
+                <InlineMessage v-for="(text, index) in errors.light" :key="index" :text="text" />
               </template>
             </LightPanel>
           </div>
@@ -34,7 +34,7 @@
 
 <script setup lang="ts">
 import { IonContent, IonPage } from '@ionic/vue'
-import { ref } from 'vue'
+import { reactive, ref } from 'vue'
 import { ApiError } from '../api/client'
 import * as api from '../api/strips'
 import BrightnessSlider from '../components/BrightnessSlider.vue'
@@ -48,7 +48,7 @@ import type { Rgb, StripResult } from '../types'
 
 type Area = 'power' | 'brightness' | 'light'
 
-const error = ref<{ area: Area; texts: string[] } | null>(null)
+const errors = reactive<Partial<Record<Area, string[]>>>({})
 const { revision, root, remount } = useRemount()
 // No state is read for all strips: these hold what was last sent.
 const sentBrightness = ref<number | null>(null)
@@ -57,12 +57,12 @@ const sent = ref<{ rgb: Rgb | null; effect: string | null; params: Record<string
   effect: null,
   params: {},
 })
-let latest = 0
+const latest: Record<Area, number> = { power: 0, brightness: 0, light: 0 }
 
-// Resolves to true when at least one strip accepted the command.
-async function command(area: Area, send: () => Promise<StripResult[]>): Promise<boolean> {
-  const current = ++latest
-  error.value = null
+// `superseded` says that a newer command of the same area exists, so this answer changes nothing.
+async function command(area: Area, send: () => Promise<StripResult[]>) {
+  const current = ++latest[area]
+  delete errors[area]
   let texts: string[]
   let accepted = false
   try {
@@ -77,19 +77,23 @@ async function command(area: Area, send: () => Promise<StripResult[]>): Promise<
     if (!(failure instanceof ApiError)) throw failure
     texts = [messageFor(failure)]
   }
-  if (current === latest && texts.length) error.value = { area, texts }
-  return accepted
+  const superseded = current !== latest[area]
+  if (!superseded && texts.length) errors[area] = texts
+  return { accepted, superseded }
 }
 
 const power = (on: boolean) => command('power', () => api.allPower(on))
 
 async function brightness(value: number): Promise<void> {
-  if (await command('brightness', () => api.allBrightness(value))) sentBrightness.value = value
+  const { accepted, superseded } = await command('brightness', () => api.allBrightness(value))
+  if (superseded) return
+  if (accepted) sentBrightness.value = value
   else await remount()
 }
 
 async function light(effect: string, params: Record<string, unknown>): Promise<boolean> {
-  const accepted = await command('light', () => api.allEffect(effect, params))
+  const { accepted, superseded } = await command('light', () => api.allEffect(effect, params))
+  if (superseded) return true
   if (accepted) {
     sent.value =
       effect === 'custom_color'

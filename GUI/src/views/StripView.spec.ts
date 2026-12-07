@@ -189,4 +189,41 @@ describe('StripView', () => {
     await press(wrapper, strings.retry)
     expect(wrapper.text()).toContain('Blink')
   })
+
+  it('clears the server message after a successful retry', async () => {
+    api.getStrip.mockRejectedValueOnce(await failure())
+    api.listStrips.mockRejectedValueOnce(await failure())
+    const wrapper = await open()
+    expect(wrapper.text()).toContain(strings.serverDown)
+    await press(wrapper, strings.retry)
+    expect(wrapper.text()).not.toContain(strings.serverDown)
+  })
+
+  it('sends no saved value that the effect does not accept', async () => {
+    saveParams('a', 'blink', { blinking_speed: 99, red: 10, old_key: 1 })
+    const wrapper = await open()
+    await press(wrapper, strings.effects)
+    await press(wrapper, 'Blink')
+    expect(api.startEffect).toHaveBeenLastCalledWith('a', 'blink', { red: 10 })
+  })
+
+  it('carries no unknown key of the strip forward', async () => {
+    api.getStrip.mockResolvedValue(strip('a', 'Desk', { effect: 'blink', params: { blinking_speed: 3, old_key: 1 } }))
+    const wrapper = await open()
+    await press(wrapper, strings.effects)
+    await slide(wrapper, 'Speed', 5)
+    expect(api.startEffect).toHaveBeenLastCalledWith('a', 'blink', { red: 255, green: 147, blue: 41, blinking_speed: 5 })
+  })
+
+  it('keeps the name and values of a strip that leaves the list', async () => {
+    const wrapper = await open()
+    api.listStrips.mockResolvedValue([])
+    const { useStrips } = await import('../state/strips')
+    await useStrips().refresh()
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toBe('Desk')
+    expect(wrapper.text()).toContain(strings.notResponding)
+    expect(slider(wrapper).value).toBe('50')
+    expect(wrapper.find('.preview.muted').exists()).toBe(true)
+  })
 })
