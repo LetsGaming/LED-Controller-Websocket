@@ -36,7 +36,7 @@ def create_app():
 
     # Dynamically import and register API blueprints
     api_directory = "api"
-    not_allowed_names = ["__init__.py", "config.py"]
+    not_allowed_names = ["__init__.py", "catalogue.py", "config.py"]
 
     api_path = os.path.join(ROOT_DIR, api_directory)
     api_files = [
