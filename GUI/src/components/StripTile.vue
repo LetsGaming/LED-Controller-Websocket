@@ -31,6 +31,7 @@ const { hasValue, lines } = useStateLines(() => ({
   freshness: props.freshness,
   updatedAt: props.updatedAt,
   on: props.strip.state.on,
+  effect: props.strip.state.effect,
 }))
 </script>
 
@@ -65,6 +66,7 @@ const { hasValue, lines } = useStateLines(() => ({
   display: flex;
   flex-wrap: wrap;
   column-gap: var(--led-space-3);
+  overflow-wrap: anywhere;
   color: var(--led-muted);
   font-size: var(--led-font-meta);
 }

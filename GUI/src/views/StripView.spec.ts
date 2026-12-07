@@ -58,6 +58,13 @@ describe('StripView', () => {
     document.body.innerHTML = ''
   })
 
+  it('names the running effect in the state text', async () => {
+    api.getStrip.mockResolvedValue(strip('a', 'Desk', { effect: 'blink' }))
+    api.listStrips.mockResolvedValue([strip('a', 'Desk', { effect: 'blink' })])
+    const wrapper = await open()
+    expect(wrapper.get('p.state').text()).toBe(strings.onWithEffect('Blink'))
+  })
+
   it('reads the strip on open and names it in the only h1', async () => {
     const wrapper = await open()
     expect(api.getStrip).toHaveBeenCalledWith('a')

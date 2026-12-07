@@ -23,6 +23,7 @@ export const strings = {
   brightness: 'Brightness',
   on: 'On',
   off: 'Off',
+  onWithEffect: (effectLabel: string) => `On, ${effectLabel}`,
   retry: 'Retry',
   reading: 'Reading',
   notResponding: 'Not responding',

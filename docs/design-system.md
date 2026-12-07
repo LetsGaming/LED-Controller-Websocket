@@ -93,7 +93,7 @@ Re-read on open, on window focus, every 30 s while visible, and after each comma
 
 ## Copy
 
-- Words: **strip**, **All strips**, **Color**, **Effects**, **Brightness**. Power is "On" or "Off".
+- Words: **strip**, **All strips**, **Color**, **Effects**, **Brightness**. Power is "On" or "Off". A strip that is on and runs an effect reads "On, " and the effect label, for example "On, Rainbow Cycle". It reads "On" for a plain color, or when the label is not known. A long label wraps.
 - No identifiers, no server messages, no "request completed".
 - Controls name their action. Errors name the problem and the recovery.
 - English only. All strings in one module, so a second language is one file.

@@ -1,4 +1,5 @@
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
+import { useEffects } from '../state/effects'
 import type { Freshness } from '../state/strips'
 import { strings } from '../strings'
 
@@ -8,6 +9,7 @@ interface Source {
   freshness: Freshness
   updatedAt: number | null
   on: boolean | undefined
+  effect: string | null | undefined
 }
 
 /** The state of a strip as text, and whether the strip has a value to show at all. */
@@ -16,14 +18,27 @@ export function useStateLines(source: () => Source) {
   const timer = setInterval(() => (now.value = Date.now()), MINUTE_MS / 2)
   onUnmounted(() => clearInterval(timer))
 
+  const { effects, load } = useEffects()
+  watch(
+    () => source().effect,
+    (effect) => effect && void load(),
+    { immediate: true },
+  )
+
+  const powerText = (on: boolean | undefined, effect: Source['effect']) => {
+    if (!on) return strings.off
+    const label = effects.value?.find(({ name }) => name === effect)?.label
+    return label ? strings.onWithEffect(label) : strings.on
+  }
+
   const hasValue = computed(() => {
     const { freshness, updatedAt, on } = source()
     return freshness !== 'never' && updatedAt !== null && on !== undefined
   })
 
   const lines = computed(() => {
-    const { freshness, updatedAt, on } = source()
-    const power = hasValue.value ? [on ? strings.on : strings.off] : []
+    const { freshness, updatedAt, on, effect } = source()
+    const power = hasValue.value ? [powerText(on, effect)] : []
     if (freshness === 'never') return [strings.reading]
     if (freshness === 'failed') return [...power, strings.notResponding]
     if (freshness === 'stale' && updatedAt !== null) {

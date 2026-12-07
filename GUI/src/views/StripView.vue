@@ -79,6 +79,7 @@ const { hasValue, lines } = useStateLines(() => ({
   freshness: status.value,
   updatedAt: store.updatedAt(id),
   on: strip.value?.state.on,
+  effect: strip.value?.state.effect,
 }))
 const state = computed(() => (hasValue.value ? strip.value!.state : null))
 
@@ -121,6 +122,7 @@ const light = (effect: string, params: Record<string, unknown>) =>
   display: flex;
   flex-wrap: wrap;
   column-gap: var(--led-space-3);
+  overflow-wrap: anywhere;
 }
 
 .preview {

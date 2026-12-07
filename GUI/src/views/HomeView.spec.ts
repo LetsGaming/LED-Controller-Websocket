@@ -1,7 +1,7 @@
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { strings } from '../strings'
-import { apiMock, button, mountView, strip } from './fixtures'
+import { apiMock, button, effects, mountView, strip } from './fixtures'
 
 const api = vi.hoisted(() => ({}) as ReturnType<typeof import('./fixtures').apiMock>)
 const router = vi.hoisted(() => ({ navigate: vi.fn(), push: vi.fn(), back: vi.fn(), canGoBack: vi.fn() }))
@@ -41,6 +41,30 @@ describe('HomeView', () => {
     expect(text.indexOf(strings.allStrips)).toBeGreaterThan(-1)
     expect(text.indexOf(strings.allStrips)).toBeLessThan(text.indexOf('Desk'))
     expect(text).toContain('Shelf')
+  })
+
+  it('names the running effect of a strip that is on', async () => {
+    api.listEffects.mockResolvedValue(effects)
+    api.listStrips.mockResolvedValue([
+      strip('a', 'Desk', { effect: 'blink' }),
+      strip('b', 'Shelf', { on: false, effect: 'fade' }),
+      strip('c', 'Door'),
+      strip('d', 'Stairs', { effect: 'mystery_effect' }),
+    ])
+    const wrapper = await open()
+    expect(wrapper.findAll('.tile .state').map((item) => item.text())).toEqual([
+      strings.onWithEffect('Blink'),
+      strings.off,
+      strings.on,
+      strings.on,
+    ])
+  })
+
+  it('shows On when the effect list does not load', async () => {
+    api.listEffects.mockRejectedValue(new Error('down'))
+    api.listStrips.mockResolvedValue([strip('a', 'Desk', { effect: 'blink' })])
+    const wrapper = await open()
+    expect(wrapper.get('.tile .state').text()).toBe(strings.on)
   })
 
   it('opens the All strips screen and a strip', async () => {
