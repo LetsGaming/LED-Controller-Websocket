@@ -25,6 +25,7 @@ const clock = ref(0)
 
 let lastSeq = 0
 let listSeq = 0
+let answeredSeq = 0
 
 function reading(id: string): Reading {
   if (!readings.has(id)) readings.set(id, { seq: 0, at: null, failed: false, pending: 0 })
@@ -37,6 +38,10 @@ function claim(id: string, seq: number): boolean {
   if (seq < entry.seq) return false
   entry.seq = seq
   return true
+}
+
+function answered(seq: number): void {
+  answeredSeq = Math.max(answeredSeq, seq)
 }
 
 function markRead(id: string): void {
@@ -66,7 +71,8 @@ function applyList(list: Strip[], seq: number): void {
       markRead(strip.id)
     } else {
       const newer = current.get(strip.id)
-      if (newer) next.push(newer)
+      if (!newer) reading(strip.id).at = Date.now()
+      next.push(newer ?? strip)
     }
     current.delete(strip.id)
   }
@@ -82,6 +88,7 @@ async function refresh(): Promise<void> {
   pendingLists.value++
   try {
     const list = await api.listStrips()
+    answered(seq)
     if (seq < listSeq) return
     listSeq = seq
     applyList(list, seq)
@@ -90,7 +97,7 @@ async function refresh(): Promise<void> {
   } catch {
     if (seq < listSeq) return
     listSeq = seq
-    serverDown.value = true
+    if (seq > answeredSeq) serverDown.value = true
     for (const { id } of strips.value) markFailed(id, seq)
   } finally {
     pendingLists.value--
@@ -101,7 +108,9 @@ async function refreshOne(id: string): Promise<void> {
   const seq = ++lastSeq
   reading(id).pending++
   try {
-    apply(await api.getStrip(id), seq)
+    const strip = await api.getStrip(id)
+    answered(seq)
+    apply(strip, seq)
   } catch {
     markFailed(id, seq)
   } finally {
@@ -113,11 +122,13 @@ async function command(id: string, send: () => Promise<Strip>): Promise<ApiError
   const seq = ++lastSeq
   try {
     // A read sent after this command can hold the state from before it.
-    if (!apply(await send(), seq)) void refreshOne(id)
+    const strip = await send()
+    answered(seq)
+    if (!apply(strip, seq)) void refreshOne(id)
     return null
   } catch (error) {
     if (!(error instanceof ApiError)) throw error
-    void refreshOne(id)
+    void (error.kind === 'unreachable' ? refresh() : refreshOne(id))
     return error
   }
 }

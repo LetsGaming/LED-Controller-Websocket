@@ -271,6 +271,65 @@ describe('useStrips', () => {
     expect(brightness()).toBe(7)
   })
 
+  it('lists a strip whose newer single read failed before the first list', async () => {
+    vi.setSystemTime(5000)
+    const slow = deferred<Strip[]>()
+    vi.mocked(api.listStrips).mockReturnValueOnce(slow.promise)
+    const list = store.refresh()
+    vi.mocked(api.getStrip).mockRejectedValueOnce(unreachable())
+    await store.refreshOne('a')
+    slow.resolve([strip('a')])
+    await list
+    expect(store.strips.value).toEqual([strip('a')])
+    expect(store.freshness('a')).toBe('failed')
+    expect(store.updatedAt('a')).toBe(5000)
+  })
+
+  it('reads the list when a command cannot reach the server', async () => {
+    await load(strip('a'))
+    vi.mocked(api.setPower).mockRejectedValueOnce(unreachable())
+    vi.mocked(api.listStrips).mockRejectedValueOnce(unreachable())
+    await store.setPower('a', false)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(store.serverDown.value).toBe(true)
+    expect(api.getStrip).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['single read', async () => {
+      vi.mocked(api.getStrip).mockResolvedValueOnce(strip('a', 7))
+      await store.refreshOne('a')
+    }],
+    ['command', async () => {
+      vi.mocked(api.setBrightness).mockResolvedValueOnce(strip('a', 7))
+      await store.setBrightness('a', 7)
+    }],
+  ])('ignores a list failure older than a successful %s', async (_name, succeed) => {
+    await load(strip('a'))
+    const slow = deferred<Strip[]>()
+    vi.mocked(api.listStrips).mockReturnValueOnce(slow.promise)
+    const list = store.refresh()
+    await succeed()
+    slow.reject(unreachable())
+    await list
+    expect(store.serverDown.value).toBe(false)
+    expect(store.freshness('a')).toBe('fresh')
+  })
+
+  it('keeps a strip removed when an older command answers after the list', async () => {
+    await load(strip('a'))
+    const slow = deferred<Strip>()
+    vi.mocked(api.setBrightness).mockReturnValueOnce(slow.promise)
+    const command = store.setBrightness('a', 7)
+    await load()
+    vi.mocked(api.getStrip).mockRejectedValueOnce(gone())
+    slow.resolve(strip('a', 7))
+    await expect(command).resolves.toBeNull()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(store.strips.value).toEqual([])
+    expect(store.freshness('a')).toBe('failed')
+  })
+
   it('polls every 30 s and on focus until stopped', async () => {
     vi.mocked(api.listStrips).mockResolvedValue([])
     stop = store.startPolling()
