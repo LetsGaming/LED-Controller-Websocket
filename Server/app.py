@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 
 from flask import Flask, request, send_file
@@ -15,12 +16,13 @@ from websocket.strip_hub import StripHub
 DEFAULT_API_PORT = 5000
 DEFAULT_WEBSOCKET_PORT = 8888
 MAX_PORT = 65535
+MAX_BODY_BYTES = 64 * 1024
 STRIP_STATUS = {"unknown_strip": 404, "strip_timeout": 504, "strip_error": 502}
 HTTP_CODES = {400: "invalid_body", 404: "not_found", 405: "method_not_allowed"}
 
 
 def _error(status: int, code: str, message: str):
-    LOGGER.warning("%s %r: %s %s: %s", request.method, request.path, status, code, message)
+    LOGGER.warning("%s %r: %s %s: %r", request.method, request.path, status, code, message)
     return {"error": {"code": code, "message": message}}, status
 
 
@@ -51,6 +53,7 @@ def _favicon():
 
 def create_app(service: StripService, allowed_origins: list[str]) -> Flask:
     app = Flask(__name__)
+    app.config["MAX_CONTENT_LENGTH"] = MAX_BODY_BYTES
     CORS(app, origins=allowed_origins)
     app.register_blueprint(create_led_blueprint(service))
     app.add_url_rule("/favicon.ico", view_func=_favicon)
@@ -82,10 +85,20 @@ def _port(section: dict, default: int) -> int:
     return default
 
 
+def _is_pattern(origin: str) -> bool:
+    # flask-cors reads an entry with regex characters as a pattern and compiles it at startup.
+    try:
+        re.compile(origin)
+    except re.error:
+        LOGGER.warning("Dropping %r from allowed_origins: not a valid regular expression", origin)
+        return False
+    return True
+
+
 def _allowed_origins(api: dict) -> list[str]:
     origins = api.get("allowed_origins", [])
     if isinstance(origins, list) and all(isinstance(origin, str) for origin in origins):
-        return origins
+        return [origin for origin in origins if _is_pattern(origin)]
     LOGGER.warning("Invalid allowed_origins in config.json, allowing none")
     return []
 

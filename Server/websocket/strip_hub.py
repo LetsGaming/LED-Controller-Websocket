@@ -210,7 +210,7 @@ class StripHub:
             raise _disconnected() from None
         except TimeoutError:
             future.cancel()
-            raise StripTimeout(f"No reply from strip {strip_id} within {timeout} s") from None
+            raise StripTimeout(f"No reply from strip {strip_id!r} within {timeout} s") from None
 
     async def _send(self, strip_id: str, command: str, args: dict, timeout: float) -> dict:
         connection = self._connections.get(strip_id)
@@ -225,7 +225,7 @@ class StripHub:
                 await connection.socket.send(message)
                 result = await reply
         except TimeoutError:
-            raise StripTimeout(f"No reply from strip {strip_id} within {timeout} s") from None
+            raise StripTimeout(f"No reply from strip {strip_id!r} within {timeout} s") from None
         except ConnectionClosed:
             raise _disconnected() from None
         finally:

@@ -117,7 +117,7 @@ def test_all_reports_each_failure(hub):
     assert [result["error"] for result in results[1:]] == [
         {"code": "strip_timeout", "message": "No reply"},
         {"code": "strip_error", "message": "hardware: LED write failed"},
-        {"code": "unknown_strip", "message": "Unknown strip: d"},
+        {"code": "unknown_strip", "message": "Unknown strip: 'd'"},
         {"code": "internal", "message": "Internal error"},
     ]
 
@@ -146,3 +146,18 @@ def test_all_validates_before_sending(service, hub, call):
 
 def test_all_with_no_strips_returns_empty():
     assert StripService(FakeHub(ids=())).all_power(True) == []
+
+
+@pytest.mark.parametrize("failure", [
+    UnknownStrip("x\nforged"),
+    StripTimeout("No reply\nforged"),
+    StripError("hardware", "failed\nforged"),
+])
+def test_strip_text_cannot_add_a_log_line(hub, caplog, failure):
+    hub.ids = ["x\nforged"]
+    hub.failures = {"x\nforged": failure}
+
+    StripService(hub).all_power(True)
+
+    [record] = caplog.records
+    assert "\n" not in record.getMessage()

@@ -145,7 +145,7 @@ def test_post_without_json_content_type_is_400(client, hub, path, content_type):
     assert hub.sent == []
 
 
-@pytest.mark.parametrize("body", ["[1]", "null", '"x"', "{", "", "[" * 100_000])
+@pytest.mark.parametrize("body", ["[1]", "null", '"x"', "{", "", "[" * 60_000])
 @pytest.mark.parametrize("path", ["/led/strips/a/power", "/led/all/white"])
 def test_post_with_json_array_is_400(client, hub, path, body):
     assert_error(client.post(path, data=body, content_type="application/json"), 400, "invalid_body")
@@ -287,3 +287,47 @@ def test_bad_power_value_names_the_field(client, path, body, field):
     response = client.post(path, json=body)
 
     assert response.json["error"]["message"] == f"{field} must be a boolean"
+
+
+@pytest.mark.parametrize("method, path, body", [
+    ("GET", "/led/strips/x%0Aforged", None),
+    ("POST", "/led/strips/x%0Aforged/power", {"on": True}),
+])
+def test_strip_id_cannot_add_a_log_line(client, caplog, method, path, body):
+    response = client.open(path, method=method, json=body)
+
+    assert response.json["error"]["message"] == r"Unknown strip: 'x\nforged'"
+    [record] = caplog.records
+    assert "\n" not in record.getMessage()
+
+
+def test_invalid_origin_pattern_is_dropped(monkeypatch, tmp_path, caplog):
+    config = json.dumps({"api": {"allowed_origins": ["http://[bad", ORIGIN]}}).encode()
+    Recorder(monkeypatch, tmp_path, config)
+    apps = []
+    monkeypatch.setattr(server_app.Flask, "run", lambda app, host, port: apps.append(app))
+
+    server_app.main()
+
+    response = apps[0].test_client().get("/led/strips", headers={"Origin": ORIGIN})
+    assert response.headers["Access-Control-Allow-Origin"] == ORIGIN
+    assert any(r.levelno == logging.WARNING and "http://[bad" in r.getMessage() for r in caplog.records)
+
+
+def test_oversized_body_is_a_json_error(client, hub):
+    body = json.dumps({"on": True, "padding": "x" * 64 * 1024})
+
+    response = client.post("/led/strips/a/power", data=body, content_type="application/json")
+
+    assert_error(response, 413, "invalid_body")
+    assert hub.sent == []
+
+
+def test_preflight_from_an_unlisted_origin_is_not_allowed(client):
+    def preflight(origin):
+        headers = {"Origin": origin, "Access-Control-Request-Method": "POST",
+                   "Access-Control-Request-Headers": "content-type"}
+        return client.options("/led/all/set_brightness", headers=headers)
+
+    assert preflight(ORIGIN).headers["Access-Control-Allow-Origin"] == ORIGIN
+    assert "Access-Control-Allow-Origin" not in preflight("http://evil.example").headers

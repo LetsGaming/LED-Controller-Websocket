@@ -29,7 +29,7 @@ def _effect_args(effect: str, params: dict | None) -> dict:
 
 
 def error_message(error: Exception) -> str:
-    return f"Unknown strip: {error}" if isinstance(error, UnknownStrip) else str(error)
+    return f"Unknown strip: {str(error)!r}" if isinstance(error, UnknownStrip) else str(error)
 
 
 def _error(strip_id: str, error: Exception) -> dict:
@@ -38,7 +38,7 @@ def _error(strip_id: str, error: Exception) -> dict:
         LOGGER.error("Command to strip %r failed", strip_id, exc_info=error)
         return {"code": "internal", "message": "Internal error"}
     message = error_message(error)
-    LOGGER.warning("Command to strip %r failed: %s", strip_id, message)
+    LOGGER.warning("Command to strip %r failed: %r", strip_id, message)
     return {"code": code, "message": message}
 
 
