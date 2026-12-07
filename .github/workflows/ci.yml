@@ -28,8 +28,6 @@ jobs:
     defaults:
       run:
         working-directory: GUI
-    env:
-      CYPRESS_INSTALL_BINARY: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -38,4 +36,5 @@ jobs:
       - run: cp config_structure.json config.json
       - run: npm ci
       - run: npm run lint
+      - run: npm run test:unit
       - run: npm run build
