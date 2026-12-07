@@ -1,5 +1,6 @@
 import json
 import socket
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -270,4 +271,147 @@ def test_start_raises_if_the_port_is_taken():
         hub = StripHub()
         with pytest.raises(OSError):
             hub.start(taken.getsockname()[1], "127.0.0.1")
+        hub.stop()
+
+
+def nested(depth):
+    return "[" * depth + "]" * depth
+
+
+def raw_message(kind, state_json):
+    """Builds the text by hand: json.dumps cannot express every hostile value."""
+    head = {
+        "hello": '"type":"hello","protocol":2,"id":"bad","name":"desk"',
+        "state": '"type":"state"',
+        "result": '"type":"result","request_id":"r","ok":true,"error":null',
+    }[kind]
+    return "{" + head + ',"state":' + state_json + "}"
+
+
+def state_with(key, value_json):
+    return json.dumps(state(**{key: "@"})).replace('"@"', value_json)
+
+
+HOSTILE_STATES = {
+    "deep params": state_with("params", '{"a":' + nested(600) + "}"),
+    "deep colors": state_with("params", '{"colors":' + nested(600) + "}"),
+    "deep rgb": state_with("rgb_color", nested(600)),
+    "nan": state_with("params", '{"speed":NaN}'),
+    "infinity": state_with("params", '{"speed":1e999}'),
+}
+
+
+@pytest.mark.parametrize("kind", ["hello", "state", "result"])
+@pytest.mark.parametrize("bad_state", HOSTILE_STATES.values(), ids=HOSTILE_STATES.keys())
+def test_hostile_state_closes_only_that_socket(hub, join, kind, bad_state):
+    join("good", "shelf")
+    if kind == "hello":
+        bad = FakeStrip(hub.port)
+    else:
+        bad = join("bad")
+    bad.say(raw_message(kind, bad_state))
+    assert bad.close_code()[0] == 1008
+    wait_until(lambda: [strip["id"] for strip in hub.strips()] == ["good"])
+
+
+@pytest.mark.parametrize("changes", [
+    {"brightness": -1},
+    {"brightness": 256},
+    {"brightness": True},
+    {"rgb_color": [0, 0, 256]},
+    {"rgb_color": [0, -1, 0]},
+    {"effect": "e" * 65},
+    {"params": {f"p{index}": 1 for index in range(17)}},
+    {"params": {"p" * 65: 1}},
+    {"params": {"speed": True}},
+    {"params": {"speed": 1.5}},
+    {"params": {"speed": "1"}},
+    {"params": {"speed": 1_000_001}},
+    {"params": {"speed": -1_000_001}},
+    {"params": {"speed": [[1, 2, 3]]}},
+    {"params": {"colors": [[1, 2, 3]] * 9}},
+    {"params": {"colors": [[1, 2]]}},
+    {"params": {"colors": [[1, 2, 256]]}},
+])
+def test_out_of_contract_state_is_rejected(hub, join, changes):
+    client = join()
+    client.say({"type": "state", "state": state(**changes)})
+    assert client.close_code()[0] == 1008
+
+
+def test_state_at_the_limits_is_accepted(hub, join):
+    client = join("i" * 128, "n" * 128)
+    params = {f"p{index}": -1_000_000 for index in range(14)} | {"k" * 64: 1_000_000, "colors": [[0, 128, 255]] * 8}
+    limits = state(brightness=0, rgb_color=[0, 0, 255], effect="e" * 64, params=params)
+    client.say({"type": "state", "state": limits})
+    wait_until(lambda: hub.get("i" * 128)["state"] == limits)
+
+
+@pytest.mark.parametrize("changes", [{"id": "i" * 129}, {"name": "n" * 129}])
+def test_overlong_identity_is_closed(hub, changes):
+    client = FakeStrip(hub.port)
+    client.say(hello(**changes))
+    assert client.close_code()[0] == 1008
+    assert hub.strips() == []
+
+
+def test_oversized_message_closes_the_socket(hub, join):
+    client = join()
+    client.say(" " * 65537)
+    assert client.close_code()[0] == 1009
+    wait_until(lambda: hub.strips() == [])
+
+
+def test_socket_without_hello_is_closed():
+    hub = StripHub(hello_timeout=0.1)
+    try:
+        client = FakeStrip(hub.start(0, "127.0.0.1"))
+        assert client.close_code() == (1008, "hello timeout")
+    finally:
+        hub.stop()
+
+
+def test_hello_deadline_does_not_apply_after_hello():
+    hub = StripHub(hello_timeout=0.1)
+    try:
+        client = FakeStrip(hub.start(0, "127.0.0.1"))
+        client.say(hello())
+        time.sleep(0.3)
+        assert hub.get("a") is not None
+        client.socket.close()
+    finally:
+        hub.stop()
+
+
+def test_send_raises_strip_timeout_when_the_loop_is_stuck(hub, join):
+    join()
+    hub._loop.call_soon_threadsafe(time.sleep, 1.5)
+    with pytest.raises(StripTimeout):
+        hub.send("a", "set_power", {"on": True}, timeout=0.1)
+
+
+def run_together(*calls):
+    barrier = threading.Barrier(len(calls))
+
+    def run(call):
+        barrier.wait(WAIT)
+        return call()
+
+    with ThreadPoolExecutor(len(calls)) as pool:
+        return [pool.submit(run, call) for call in calls]
+
+
+def test_concurrent_stop_calls(hub):
+    for done in run_together(*[hub.stop] * 8):
+        done.result()
+
+
+def test_concurrent_start_calls_start_once():
+    hub = StripHub()
+    try:
+        results = run_together(*[lambda: hub.start(0, "127.0.0.1")] * 8)
+        errors = [done.exception() for done in results]
+        assert errors.count(None) == 1
+        assert all(isinstance(error, RuntimeError) for error in errors if error)
+    finally:
         hub.stop()

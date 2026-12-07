@@ -12,6 +12,12 @@ from websockets.frames import CloseCode
 from utils.logger import LOGGER
 
 PROTOCOL = 2
+MAX_MESSAGE_BYTES = 65536
+MAX_IDENTITY_LENGTH = 128
+MAX_NAME_LENGTH = 64
+MAX_PARAMS = 16
+MAX_PARAM_VALUE = 1_000_000
+MAX_COLORS = 8
 
 
 class UnknownStrip(Exception):
@@ -47,7 +53,24 @@ def _parse(raw: str | bytes) -> dict:
     return message
 
 
+def _is_int(value, low: int, high: int) -> bool:
+    return type(value) is int and low <= value <= high
+
+
+def _is_rgb(value) -> bool:
+    return isinstance(value, list) and len(value) == 3 and all(_is_int(part, 0, 255) for part in value)
+
+
+def _is_param(key: str, value) -> bool:
+    if len(key) > MAX_NAME_LENGTH:
+        return False
+    if _is_int(value, -MAX_PARAM_VALUE, MAX_PARAM_VALUE):
+        return True
+    return key == "colors" and isinstance(value, list) and len(value) <= MAX_COLORS and all(map(_is_rgb, value))
+
+
 def _parse_state(value) -> dict:
+    """Rejects everything outside the contract, so that copying and serialising a cached state cannot fail."""
     if not isinstance(value, dict):
         raise _BadMessage("invalid state")
     try:
@@ -58,10 +81,12 @@ def _parse_state(value) -> dict:
         raise _BadMessage("invalid state") from None
     valid = (
         type(on) is bool
-        and type(brightness) is int
-        and (rgb is None or (isinstance(rgb, list) and len(rgb) == 3 and all(type(part) is int for part in rgb)))
-        and (effect is None or isinstance(effect, str))
+        and _is_int(brightness, 0, 255)
+        and (rgb is None or _is_rgb(rgb))
+        and (effect is None or (isinstance(effect, str) and len(effect) <= MAX_NAME_LENGTH))
         and isinstance(params, dict)
+        and len(params) <= MAX_PARAMS
+        and all(_is_param(key, param) for key, param in params.items())
     )
     if not valid:
         raise _BadMessage("invalid state")
@@ -116,7 +141,9 @@ class _Connection:
 class StripHub:
     """Owns the strip connections on a private event loop. All public methods are thread-safe."""
 
-    def __init__(self):
+    def __init__(self, hello_timeout: float = 10.0):
+        self._hello_timeout = hello_timeout
+        self._lifecycle = threading.Lock()
         # Only the loop thread writes the connections. The lock protects readers on other threads.
         self._lock = threading.Lock()
         self._connections: dict[str, _Connection] = {}
@@ -126,23 +153,25 @@ class StripHub:
         self._stopping = None
 
     def start(self, port: int, host: str = "0.0.0.0") -> int:
-        if self._thread is not None:
-            raise RuntimeError("The strip hub is already running")
-        ready = concurrent.futures.Future()
-        thread = threading.Thread(target=lambda: asyncio.run(self._serve(host, port, ready)), daemon=True)
-        thread.start()
-        bound_port = ready.result()
-        self._thread = thread
+        with self._lifecycle:
+            if self._thread is not None:
+                raise RuntimeError("The strip hub is already running")
+            ready = concurrent.futures.Future()
+            thread = threading.Thread(target=lambda: asyncio.run(self._serve(host, port, ready)), daemon=True)
+            thread.start()
+            bound_port = ready.result()
+            self._thread = thread
         LOGGER.info("Strip hub listening on %s port %s", host, bound_port)
         return bound_port
 
     def stop(self) -> None:
-        if self._thread is None:
-            return
-        loop, self._loop = self._loop, None
-        loop.call_soon_threadsafe(self._stopping.set)
-        self._thread.join()
-        self._thread = None
+        with self._lifecycle:
+            if self._thread is None:
+                return
+            loop, self._loop = self._loop, None
+            loop.call_soon_threadsafe(self._stopping.set)
+            self._thread.join()
+            self._thread = None
 
     def strips(self) -> list[dict]:
         with self._lock:
@@ -169,6 +198,9 @@ class StripHub:
             return future.result(timeout + 1)
         except concurrent.futures.CancelledError:
             raise _disconnected() from None
+        except TimeoutError:
+            future.cancel()
+            raise StripTimeout(f"No reply from strip {strip_id} within {timeout} s") from None
 
     async def _send(self, strip_id: str, command: str, args: dict, timeout: float) -> dict:
         connection = self._connections.get(strip_id)
@@ -197,7 +229,7 @@ class StripHub:
 
     async def _serve(self, host: str, port: int, ready: concurrent.futures.Future) -> None:
         try:
-            server = await serve(self._handle, host, port)
+            server = await serve(self._handle, host, port, max_size=MAX_MESSAGE_BYTES)
         except BaseException as error:
             ready.set_exception(error)
             return
@@ -210,7 +242,12 @@ class StripHub:
 
     async def _handle(self, socket: ServerConnection) -> None:
         try:
-            connection = self._register(socket, await socket.recv())
+            try:
+                async with asyncio.timeout(self._hello_timeout):
+                    hello = await socket.recv()
+            except TimeoutError:
+                raise _BadMessage("hello timeout") from None
+            connection = self._register(socket, hello)
             try:
                 async for message in socket:
                     connection.receive(message)
@@ -231,7 +268,10 @@ class StripHub:
         if hello.get("protocol") != PROTOCOL:
             raise _BadMessage(f"protocol {PROTOCOL} required")
         strip_id, name = hello.get("id"), hello.get("name")
-        if hello.get("type") != "hello" or not isinstance(strip_id, str) or not strip_id or not isinstance(name, str):
+        identity_fits = all(
+            isinstance(value, str) and len(value) <= MAX_IDENTITY_LENGTH for value in (strip_id, name)
+        )
+        if hello.get("type") != "hello" or not identity_fits or not strip_id:
             raise _BadMessage("invalid hello")
         connection = _Connection(socket, strip_id, name, _parse_state(hello.get("state")))
         with self._lock:
