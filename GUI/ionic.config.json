@@ -1,5 +1,5 @@
 {
-  "name": "controller_gui",
+  "name": "LED Controller",
   "integrations": {
     "capacitor": {}
   },

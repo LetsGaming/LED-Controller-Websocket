@@ -2,6 +2,20 @@ import type { ApiError } from './api/client'
 
 export const strings = {
   strip: 'strip',
+  appTitle: 'Strips',
+  unknownStrip: 'Strip',
+  back: 'Back',
+  allOn: 'All on',
+  allOff: 'All off',
+  noStrips: 'No strips connected',
+  connectStrip:
+    "Enter this server's address in the configuration of the strip client, then start the client. The strip appears here when it connects.",
+  checkServer: 'Check that the server is running, then try again.',
+  checkStrip: 'Check the power and network of the strip, then try again.',
+  effectsFailed: 'The effect list did not load. Check the server, then try again.',
+  startColor: 'Start color',
+  endColor: 'End color',
+  stripFailed: (stripName: string, problem: string) => `${stripName}: ${problem}`,
   allStrips: 'All strips',
   color: 'Color',
   effects: 'Effects',
@@ -50,6 +64,6 @@ const errorMessages = new Map<string, string>([
 ])
 
 export function messageFor(error: ApiError): string {
-  if (error.kind === 'unreachable') return `${strings.serverDown}. Check that it is running, then try again.`
+  if (error.kind === 'unreachable') return `${strings.serverDown}. ${strings.checkServer}`
   return errorMessages.get(error.code ?? '') ?? requestFailed
 }

@@ -55,6 +55,12 @@ describe('request', () => {
     expect((await failure(request('/led/strips'))).kind).toBe('http')
   })
 
+  it('takes no signal from the caller', () => {
+    stubFetch(async () => json({}))
+    // @ts-expect-error request() owns the signal for its timeout
+    void request('/led/strips', { signal: new AbortController().signal })
+  })
+
   it('sends a JSON content type with a body', async () => {
     const fetchMock = stubFetch(async () => json({}))
     await request('/led/strips/a/power', { method: 'POST', body: '{"on":true}' })

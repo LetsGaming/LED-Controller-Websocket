@@ -47,6 +47,7 @@
   /* The dot, plus the gap and the selection ring on both sides. */
   --led-swatch-ring: calc(var(--led-swatch) + 4 * var(--led-stroke-strong));
   --led-tile-min: 320px;
+  --led-page: 960px;
   --led-color-bar: 8px;
   --led-track: 8px;
   --led-thumb: 24px;

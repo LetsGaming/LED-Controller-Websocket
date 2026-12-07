@@ -66,11 +66,18 @@ import ColorBar from './ColorBar.vue'
 
 const HUE_MAX = 359
 
-const props = defineProps<{ rgb: Rgb | null; disabled?: boolean }>()
+const props = defineProps<{ rgb: Rgb | null; disabled?: boolean; revision?: number }>()
 const emit = defineEmits<{ pick: [rgb: Rgb] }>()
 
 const open = ref(false)
-const chosen = ref(props.rgb ? rgbToHs(props.rgb) : { h: 0, s: 1 })
+const reported = () => (props.rgb ? rgbToHs(props.rgb) : { h: 0, s: 1 })
+const chosen = ref(reported())
+
+// A new revision drops a choice that the strip did not accept.
+watch(
+  () => props.revision,
+  () => (chosen.value = reported()),
+)
 
 // A grey has no hue of its own: keep the chosen one while it still gives the reported color.
 watch(

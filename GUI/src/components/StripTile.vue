@@ -17,35 +17,21 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue'
+import { useStateLines } from '../lib/useStateLines'
 import type { Freshness } from '../state/strips'
 import { strings } from '../strings'
 import type { Strip } from '../types'
 import ColorBar from './ColorBar.vue'
 import PowerButton from './PowerButton.vue'
 
-const MINUTE_MS = 60_000
-
 const props = defineProps<{ strip: Strip; freshness: Freshness; updatedAt: number | null }>()
 const emit = defineEmits<{ open: []; power: [next: boolean] }>()
 
-const now = ref(Date.now())
-const timer = setInterval(() => (now.value = Date.now()), MINUTE_MS / 2)
-onUnmounted(() => clearInterval(timer))
-
-const hasValue = computed(() => props.freshness !== 'never' && props.updatedAt !== null)
-
-const lines = computed(() => {
-  const power = hasValue.value ? [props.strip.state.on ? strings.on : strings.off] : []
-  if (props.freshness === 'never') return [strings.reading]
-  if (props.freshness === 'failed') return [...power, strings.notResponding]
-  if (props.freshness === 'stale' && props.updatedAt !== null) {
-    // `now` can be older than the last read.
-    const age = Math.max(now.value, props.updatedAt) - props.updatedAt
-    return [...power, strings.updatedAgo(Math.floor(age / MINUTE_MS))]
-  }
-  return power
-})
+const { hasValue, lines } = useStateLines(() => ({
+  freshness: props.freshness,
+  updatedAt: props.updatedAt,
+  on: props.strip.state.on,
+}))
 </script>
 
 <style scoped>
