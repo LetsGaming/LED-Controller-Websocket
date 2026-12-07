@@ -1,10 +1,22 @@
-def test_brightness_and_id_survive_a_client_restart(stack):
-    strip_id = stack.strip()["id"]
-    reply = stack.hub.send(strip_id, "set_brightness", {"brightness": 100})
-    assert (reply["state"]["on"], reply["state"]["brightness"]) == (True, 100)
+def test_commands_over_http_and_state_survives_a_client_restart(stack):
+    [strip] = stack.request("GET", "/led/strips")["data"]
+    assert strip["name"] == "e2e"
+    path = f"/led/strips/{strip['id']}"
+
+    state = stack.request("POST", f"{path}/power", {"on": False})["data"]["state"]
+    assert state["on"] is False
+
+    state = stack.request("POST", f"{path}/brightness", {"brightness": 100})["data"]["state"]
+    assert state["brightness"] == 100
+
+    state = stack.request("POST", f"{path}/effect", {"effect": "blink", "params": {"red": 1}})["data"]["state"]
+    assert (state["on"], state["effect"], state["params"]["red"]) == (True, "blink", 1)
+
+    [result] = stack.request("POST", "/led/all/set_brightness", {"brightness": 42})["results"]
+    assert result == {"id": strip["id"], "name": "e2e", "ok": True, "error": None}
+    before = stack.request("GET", path)["data"]
+    assert before["state"]["brightness"] == 42
 
     stack.restart_client()
 
-    strip = stack.strip()
-    assert (strip["id"], strip["name"]) == (strip_id, "e2e")
-    assert (strip["state"]["on"], strip["state"]["brightness"]) == (True, 100)
+    assert stack.request("GET", path)["data"] == before
