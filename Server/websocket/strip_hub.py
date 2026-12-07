@@ -1,0 +1,255 @@
+import asyncio
+import concurrent.futures
+import copy
+import json
+import threading
+import uuid
+
+from websockets.asyncio.server import ServerConnection, serve
+from websockets.exceptions import ConnectionClosed
+from websockets.frames import CloseCode
+
+from utils.logger import LOGGER
+
+PROTOCOL = 2
+
+
+class UnknownStrip(Exception):
+    pass
+
+
+class StripTimeout(Exception):
+    pass
+
+
+class StripError(Exception):
+    def __init__(self, code: str, message: str):
+        super().__init__(f"{code}: {message}")
+        self.code = code
+        self.message = message
+
+
+def _disconnected() -> StripError:
+    return StripError("disconnected", "The strip disconnected before it replied")
+
+
+class _BadMessage(Exception):
+    pass
+
+
+def _parse(raw: str | bytes) -> dict:
+    try:
+        message = json.loads(raw)
+    except (ValueError, RecursionError):
+        raise _BadMessage("invalid message") from None
+    if not isinstance(message, dict):
+        raise _BadMessage("invalid message")
+    return message
+
+
+def _parse_state(value) -> dict:
+    if not isinstance(value, dict):
+        raise _BadMessage("invalid state")
+    try:
+        on, brightness, rgb, effect, params = (
+            value[key] for key in ("on", "brightness", "rgb_color", "effect", "params")
+        )
+    except KeyError:
+        raise _BadMessage("invalid state") from None
+    valid = (
+        type(on) is bool
+        and type(brightness) is int
+        and (rgb is None or (isinstance(rgb, list) and len(rgb) == 3 and all(type(part) is int for part in rgb)))
+        and (effect is None or isinstance(effect, str))
+        and isinstance(params, dict)
+    )
+    if not valid:
+        raise _BadMessage("invalid state")
+    return {"on": on, "brightness": brightness, "rgb_color": rgb, "effect": effect, "params": params}
+
+
+class _Connection:
+    def __init__(self, socket: ServerConnection, strip_id: str, name: str, state: dict):
+        self.socket = socket
+        self.id = strip_id
+        self.name = name
+        self.state = state
+        # A reply of None means that no result can arrive any more.
+        self.pending: dict[str, asyncio.Future] = {}
+
+    def strip(self, state: dict | None = None) -> dict:
+        return {"id": self.id, "name": self.name, "state": copy.deepcopy(state or self.state)}
+
+    def receive(self, raw: str | bytes) -> None:
+        message = _parse(raw)
+        kind = message.get("type")
+        if kind == "state":
+            self.state = _parse_state(message.get("state"))
+        elif kind == "result":
+            self._receive_result(message)
+        else:
+            raise _BadMessage("unknown message type")
+
+    def _receive_result(self, message: dict) -> None:
+        request_id, ok, error = message.get("request_id"), message.get("ok"), message.get("error")
+        state = _parse_state(message.get("state"))
+        if not isinstance(request_id, str) or type(ok) is not bool:
+            raise _BadMessage("invalid result")
+        if not ok and not (
+            isinstance(error, dict)
+            and isinstance(error.get("code"), str)
+            and isinstance(error.get("message"), str)
+        ):
+            raise _BadMessage("invalid result")
+        reply = self.pending.get(request_id)
+        if reply is None or reply.done():
+            return
+        self.state = state
+        reply.set_result((ok, error, state))
+
+    def fail_pending(self) -> None:
+        for reply in self.pending.values():
+            if not reply.done():
+                reply.set_result(None)
+
+
+class StripHub:
+    """Owns the strip connections on a private event loop. All public methods are thread-safe."""
+
+    def __init__(self):
+        # Only the loop thread writes the connections. The lock protects readers on other threads.
+        self._lock = threading.Lock()
+        self._connections: dict[str, _Connection] = {}
+        self._closing: set[asyncio.Task] = set()
+        self._thread = None
+        self._loop = None
+        self._stopping = None
+
+    def start(self, port: int, host: str = "0.0.0.0") -> int:
+        if self._thread is not None:
+            raise RuntimeError("The strip hub is already running")
+        ready = concurrent.futures.Future()
+        thread = threading.Thread(target=lambda: asyncio.run(self._serve(host, port, ready)), daemon=True)
+        thread.start()
+        bound_port = ready.result()
+        self._thread = thread
+        LOGGER.info("Strip hub listening on %s port %s", host, bound_port)
+        return bound_port
+
+    def stop(self) -> None:
+        if self._thread is None:
+            return
+        loop, self._loop = self._loop, None
+        loop.call_soon_threadsafe(self._stopping.set)
+        self._thread.join()
+        self._thread = None
+
+    def strips(self) -> list[dict]:
+        with self._lock:
+            strips = [connection.strip() for connection in self._connections.values()]
+        return sorted(strips, key=lambda strip: (strip["name"], strip["id"]))
+
+    def get(self, strip_id: str) -> dict | None:
+        with self._lock:
+            connection = self._connections.get(strip_id)
+            return None if connection is None else connection.strip()
+
+    def send(self, strip_id: str, command: str, args: dict, timeout: float = 5.0) -> dict:
+        loop = self._loop
+        if loop is None:
+            raise UnknownStrip(strip_id)
+        request = self._send(strip_id, command, args, timeout)
+        try:
+            future = asyncio.run_coroutine_threadsafe(request, loop)
+        except RuntimeError:
+            request.close()
+            raise _disconnected() from None
+        try:
+            # The margin only matters if stop() ends the loop before it runs the request.
+            return future.result(timeout + 1)
+        except concurrent.futures.CancelledError:
+            raise _disconnected() from None
+
+    async def _send(self, strip_id: str, command: str, args: dict, timeout: float) -> dict:
+        connection = self._connections.get(strip_id)
+        if connection is None:
+            raise UnknownStrip(strip_id)
+        request_id = uuid.uuid4().hex
+        message = json.dumps({"type": "command", "request_id": request_id, "command": command, "args": args})
+        reply = asyncio.get_running_loop().create_future()
+        connection.pending[request_id] = reply
+        try:
+            async with asyncio.timeout(timeout):
+                await connection.socket.send(message)
+                result = await reply
+        except TimeoutError:
+            raise StripTimeout(f"No reply from strip {strip_id} within {timeout} s") from None
+        except ConnectionClosed:
+            raise _disconnected() from None
+        finally:
+            del connection.pending[request_id]
+        if result is None:
+            raise _disconnected()
+        ok, error, state = result
+        if not ok:
+            raise StripError(error["code"], error["message"])
+        return connection.strip(state)
+
+    async def _serve(self, host: str, port: int, ready: concurrent.futures.Future) -> None:
+        try:
+            server = await serve(self._handle, host, port)
+        except BaseException as error:
+            ready.set_exception(error)
+            return
+        self._loop = asyncio.get_running_loop()
+        self._stopping = asyncio.Event()
+        ready.set_result(server.sockets[0].getsockname()[1])
+        await self._stopping.wait()
+        server.close()
+        await server.wait_closed()
+
+    async def _handle(self, socket: ServerConnection) -> None:
+        try:
+            connection = self._register(socket, await socket.recv())
+            try:
+                async for message in socket:
+                    connection.receive(message)
+            finally:
+                # Runs before the close handshake, which a dead peer can delay.
+                self._unregister(connection)
+        except _BadMessage as error:
+            LOGGER.warning("Closing %s: %s", socket.remote_address, error)
+            await socket.close(CloseCode.POLICY_VIOLATION, str(error))
+        except ConnectionClosed:
+            pass
+
+    def _register(self, socket: ServerConnection, raw: str | bytes) -> _Connection:
+        try:
+            hello = _parse(raw)
+        except _BadMessage:
+            hello = {}
+        if hello.get("protocol") != PROTOCOL:
+            raise _BadMessage(f"protocol {PROTOCOL} required")
+        strip_id, name = hello.get("id"), hello.get("name")
+        if hello.get("type") != "hello" or not isinstance(strip_id, str) or not strip_id or not isinstance(name, str):
+            raise _BadMessage("invalid hello")
+        connection = _Connection(socket, strip_id, name, _parse_state(hello.get("state")))
+        with self._lock:
+            replaced = self._connections.get(strip_id)
+            self._connections[strip_id] = connection
+        LOGGER.info("Strip %r (%r) connected", strip_id, name)
+        if replaced is not None:
+            replaced.fail_pending()
+            task = asyncio.create_task(replaced.socket.close(reason="replaced"))
+            self._closing.add(task)
+            task.add_done_callback(self._closing.discard)
+        return connection
+
+    def _unregister(self, connection: _Connection) -> None:
+        with self._lock:
+            current = self._connections.get(connection.id) is connection
+            if current:
+                del self._connections[connection.id]
+        connection.fail_pending()
+        if current:
+            LOGGER.info("Strip %r (%r) disconnected", connection.id, connection.name)
