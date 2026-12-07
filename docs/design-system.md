@@ -8,7 +8,7 @@ Govee's flow (strip list, then one screen per strip) in neutral chrome. The stri
 
 - **Thesis:** the strip is the object. It refuses feature tabs by code category and a brand accent color.
 - **Story:** see which strips are on, change one in two taps.
-- **First viewport:** home shows every strip with its power control. A strip screen shows name, preview with power, brightness, then Color or Effects.
+- **First viewport:** home shows All strips and every strip with its power control. A strip screen shows name, preview with power, brightness, then Color or Effects.
 - **Risk:** the screen is austere when all strips are off or white.
 
 **Decision budget, two axes:** (1) color belongs to the light only; (2) one screen per strip. Quiet: system font, Ionic behavior, ionicons, motion only for state.
@@ -49,11 +49,14 @@ Measured contrast (dark / light): text on surface 15.33 / 17.82; muted on surfac
 | Strip tile | name, state text, color bar, power button | The only card. The body opens the strip, power toggles in place. Never nested. |
 | Power button | round, 56px, icon plus accessible name, `aria-pressed` | Filled when on, outlined when off. |
 | Brightness | full-width slider, 48px target, percent figure | Sends on release. |
-| Color bar | the color last reported by the strip | Outlined with `--led-line`. Never holds text. |
+| Color bar | the color last reported by the strip | Outlined with `--led-line`, dashed and empty when the strip reports no color. Never holds text. |
 | Mode switch | two segments: Color, Effects | |
 | Swatches | 48px circles, selected has a ring and a check | Custom color: hue and saturation sliders. |
-| Effect tile | name, selected mark | Selecting starts it with saved or default values. |
+| Effect tile | name, selected mark | Selecting starts it with saved or default values. `white` and `custom_color` are not listed: the Color panel covers them. |
 | Parameter | named slider with value | Only the parameters of the selected effect. |
+| Effect colors | swatches: one set, or a start and an end set | Defaults come from the GUI, see below. |
+| Color list | 2 to 8 native color inputs, each with a remove button, and Add color | Only for effects that take a list. |
+| All power | two outlined buttons: All on, All off | Only on All strips. There is no single shared state to toggle. |
 | Message | inline under the control, problem plus next step | No toast for success. |
 | Primary button | filled | At most one per view. |
 
@@ -64,6 +67,12 @@ Measured contrast (dark / light): text on surface 15.33 / 17.82; muted on surfac
 | Home | tile grid, 1 column below 768, then auto-fit min 320px | All strips row, then strips |
 | Strip | type block, one lit feature, control column | name and state, preview with power, brightness, mode, panel |
 | Strip, 768 and up | two columns | left: preview, power, brightness; right: mode and panel |
+| All strips | control column, no preview | title, All on and All off, brightness, mode, panel |
+| All strips, 768 and up | two columns | left: All on and All off, brightness; right: mode and panel |
+
+**All strips** sends one command to every strip. It reads no state: the controls show what was last sent from this screen, and brightness has no figure before the first send. A failure names each strip that did not accept the command.
+
+**Effect color defaults:** `GET /led/effects` publishes parameter defaults but no color defaults. The GUI holds them in `lib/effectColors.ts`: one color is warm white; start and end are warm white and blue; a list is red, green, blue.
 
 No side menu. DOM order equals visual order. Height budget: at 360x740 the first swatch row is visible without scrolling.
 
@@ -79,7 +88,6 @@ Power, brightness, color and effect come from the strip.
 | Empty | server answers, no strips | how to connect a strip |
 | Never read | no value yet | "Reading", no value, controls disabled |
 | Server down | list request fails | "Cannot reach the server", Retry. Never "no strips". |
-| Old client | strip cannot report color | "Color unknown", power and brightness work |
 
 Re-read on open, on window focus, every 30 s while visible, and after each command.
 
@@ -101,18 +109,3 @@ Gradients as decoration, glow, glass, shadows, nested cards, uppercase or letter
 ## Home Assistant readiness
 
 Keep HA's model in the GUI state: `on`, `brightness` 0 to 255, `rgb_color`, `effect`, `available`. Tokens map by the table above. Do not use `ha-*` components. The integration is described in `home-assistant.md`. The stable strip ID comes first (issue #15).
-
-## Current violations
-
-| File | Violations |
-|---|---|
-| `theme/variables.css` | starter palette, 89 raw colors, one raw radius, failing contrast pairs |
-| `views/MainPage.vue` | side menu, cards, chips without keyboard access, manual refresh, no `h1` |
-| `views/MainWrapper.vue` | hidden scrollbars |
-| `components/LedControlPanel.vue` | category tabs, no strip name, success toasts, raw px, `20vh` margin |
-| `animation-components/AnimationControlPanel.vue` | repeated heading, select dialog for effects, raw px |
-| `animation-components/AnimationInput.vue` | raw identifiers, black default, small color inputs, equal-weight buttons, raw px |
-| `animation-components/BrightnessPanel.vue` | card for one control, no figure, toast |
-| `animation-components/OnlineStatePanel.vue` | card for one toggle, "Online State", false on error |
-| `animation-components/segments/GeneralControls.vue` | timer-based reads, raw px |
-| `index.html` | zoom disabled, titles "LED GUI" and "Ionic App" |
