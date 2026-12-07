@@ -1,0 +1,33 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - run: bash deploy/build-release.sh "$GITHUB_REF_NAME" "$RUNNER_TEMP/release"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=(--verify-tag --title "$GITHUB_REF_NAME" --generate-notes)
+          if [[ $GITHUB_REF_NAME == *-* ]]; then flags+=(--prerelease); fi
+          cd "$RUNNER_TEMP/release"
+          gh release create "$GITHUB_REF_NAME" led-client.tar.gz led-server.tar.gz install.sh SHA256SUMS             --repo "$GITHUB_REPOSITORY" "${flags[@]}"

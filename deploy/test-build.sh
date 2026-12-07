@@ -21,8 +21,8 @@ bash "$repo/deploy/build-release.sh" "$version" "$work/out"
 
 (cd "$work/out" && sha256sum -c SHA256SUMS) || fail "checksum mismatch"
 
-assets=(led-client.tar.gz led-server.tar.gz)
-if [[ -f $repo/deploy/install.sh ]]; then assets+=(install.sh); fi
+assets=(led-client.tar.gz led-server.tar.gz install.sh)
+[[ -f $work/out/install.sh ]] || fail "install.sh is missing"
 listed=$(awk '{print $2}' "$work/out/SHA256SUMS" | sort)
 [[ $listed == "$(printf '%s\n' "${assets[@]}" | sort)" ]] || fail "SHA256SUMS does not list all assets"
 
@@ -55,6 +55,7 @@ check_archive() {
     entry=${entry#"$component"/}
     case ${entry,,} in
       tests/* | readme.md | .gitignore) ;;
+      config.json | */config.json | saved_animation.json | */saved_animation.json | logs/* | */logs/*) ;;
       *) [[ -f $dir/$entry ]] || fail "$name: tracked file is missing: $entry" ;;
     esac
   done < <(git -C "$repo" ls-files -- "$component")

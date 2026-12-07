@@ -21,7 +21,7 @@ copy_tracked() {
   git -C "$repo" ls-files -z -- "$component" \
     ":(exclude)$component/tests" \
     ":(exclude,icase)$component/readme.md" \
-    ":(exclude)$component/.gitignore" >"$work/files"
+    ":(exclude)$component/.gitignore"     ":(exclude,glob)$component/**/config.json"     ":(exclude,glob)$component/**/saved_animation.json"     ":(exclude,glob)$component/**/logs/**" >"$work/files"
   while IFS= read -r -d '' file; do
     mkdir -p "$dest/$(dirname "${file#"$component"/}")"
     cp "$repo/$file" "$dest/${file#"$component"/}"
@@ -45,7 +45,7 @@ pack() {
   printf '%s\n' "$version" >"$stage/VERSION"
   cp "$repo/deploy/$name.service" "$stage/"
   # Writing to stdout keeps GNU tar from reading a "C:" path as a remote host.
-  (cd "$stage" && tar --owner=0 --group=0 --numeric-owner -czf - -- *) >"$out/$name.tar.gz"
+  (cd "$stage" && tar --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX -czf - -- *) >"$out/$name.tar.gz"
 }
 
 copy_tracked Client "$work/client"
@@ -56,9 +56,5 @@ copy_tracked Server "$work/server"
 cp -r "$work/gui/dist" "$work/server/web"
 pack led-server "$work/server"
 
-assets=(led-client.tar.gz led-server.tar.gz)
-if [[ -f $repo/deploy/install.sh ]]; then
-  cp "$repo/deploy/install.sh" "$out/"
-  assets+=(install.sh)
-fi
-(cd "$out" && sha256sum "${assets[@]}" | sed 's/ \*/  /' >SHA256SUMS)
+cp "$repo/deploy/install.sh" "$out/"
+(cd "$out" && sha256sum led-client.tar.gz led-server.tar.gz install.sh | sed 's/ \*/  /' >SHA256SUMS)

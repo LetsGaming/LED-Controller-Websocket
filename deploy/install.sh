@@ -428,7 +428,7 @@ install_self() {
   mv -f -- "$bin_dir/led-update.tmp" "$bin_dir/led-update"
 }
 
-# shellcheck disable=SC2329 # run by the EXIT trap
+# shellcheck disable=SC2317,SC2329 # run by the EXIT trap
 cleanup() {
   local status=$? part dir
   trap - EXIT
