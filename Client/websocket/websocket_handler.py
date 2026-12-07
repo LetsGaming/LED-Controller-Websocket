@@ -3,7 +3,7 @@ import json
 import websockets
 from utils.logger import LOGGER
 from led.catalogue import CatalogueError
-from led.controller import LEDController, StripOff
+from led.controller import LEDController
 
 from websocket.responses import *
 
@@ -155,9 +155,6 @@ class WebSocketHandlerClient:
 
             # Call the appropriate handler and return its response
             strip_response = handlers[request_name]()
-        except StripOff as e:
-            LOGGER.error('Error: %s', e)
-            return RequestResponses.create_error_response(Errors.GENERAL_ERROR, str(e))
         except Exception:
             LOGGER.exception('Request failed: %s', request_name)
             return RequestResponses.create_error_response(Errors.GENERAL_ERROR)
@@ -184,7 +181,7 @@ class WebSocketHandlerClient:
 
             # Call the appropriate handler
             self.handlers[command_name](**args)
-        except (CatalogueError, StripOff) as e:
+        except CatalogueError as e:
             LOGGER.error('Error: %s', e)
             return CommandResponses.create_error_response(Errors.GENERAL_ERROR, str(e))
         except Exception:

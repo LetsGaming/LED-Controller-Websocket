@@ -29,12 +29,12 @@ from led.animations.standardAnimations import (
     Theater_Chase_Rainbow,
 )
 from led.animations.staticAnimations import CustomFill, FillColor, SetWhite
-from led.catalogue import CatalogueError, validate_args
+from led.catalogue import EFFECTS, CatalogueError, validate_args
 from utils.logger import LOGGER
 from utils.sunset_provider import SunsetProvider
 
-OFFLINE_ERROR = "The LED-Strip is turned OFF!"
 MAX_BRIGHTNESS = 255
+DEFAULT_EFFECT = "custom_color"
 
 EFFECT_CLASSES: dict[str, type] = {
     "white": SetWhite,
@@ -61,11 +61,6 @@ EFFECT_CLASSES: dict[str, type] = {
 
 # These draw once, so a brightness change must redraw them to keep the white limit.
 STATIC_EFFECTS = frozenset({"white", "custom_color", "custom_fill"})
-
-
-class StripOff(Exception):
-    def __init__(self):
-        super().__init__(OFFLINE_ERROR)
 
 
 class LEDController():
@@ -132,10 +127,10 @@ class LEDController():
     def start_effect(self, name: str, args: dict | None) -> None:
         complete = validate_args(name, args)
         with self._lock:
-            self._require_on()
             self._stop_animation()
             self._start_animation(name, complete)
             self._effect, self._args = name, complete
+            self._on = True
             self._save()
         self._notify()
 
@@ -143,13 +138,13 @@ class LEDController():
         if not isinstance(on, bool):
             raise CatalogueError("The power state must be true or false")
         with self._lock:
-            if on == self._on:
+            if on == self._on and not (on and self._effect is None):
                 return
-            if not on:
+            if on:
+                self._turn_on()
+            else:
                 self._stop_animation()
-            elif self._effect is not None:
-                self._start_animation(self._effect, self._args)
-            self._on = on
+                self._on = False
             self._save()
         self._notify()
 
@@ -157,17 +152,16 @@ class LEDController():
         if type(value) is not int or not 0 <= value <= MAX_BRIGHTNESS:
             raise CatalogueError(f"brightness must be an integer from 0 to {MAX_BRIGHTNESS}")
         with self._lock:
-            self._require_on()
-            redraw = self._effect in STATIC_EFFECTS and self.animation_thread is not None
-            if redraw:
-                self.animation_thread.join()
-            self._brightness = value
-            self.strip.setBrightness(value)
-            if redraw:
-                # No clear and no show before this, so the strip does not flicker.
-                self._start_animation(self._effect, self._args)
+            if self._on:
+                self._change_brightness(value)
             else:
-                self.strip.show()
+                previous = self._brightness
+                self._apply_brightness(value)
+                try:
+                    self._turn_on()
+                except Exception:
+                    self._apply_brightness(previous)
+                    raise
             self._save()
         self._notify()
 
@@ -177,7 +171,6 @@ class LEDController():
 
     def get_brightness(self) -> int:
         with self._lock:
-            self._require_on()
             return self._brightness
 
     def get_last_event_at(self) -> str | None:
@@ -201,9 +194,49 @@ class LEDController():
                 "last_event_at": self._last_event_at,
             }
 
-    def _require_on(self):
-        if not self._on:
-            raise StripOff()
+    def state(self) -> dict:
+        snapshot = self.snapshot()
+        effect, args = snapshot["effect"], snapshot["args"]
+        color = None if effect is None else EFFECTS[effect].color
+        rgb = None
+        if effect == "white":
+            rgb = [MAX_BRIGHTNESS] * 3
+        elif color == "one":
+            rgb = [args["red"], args["green"], args["blue"]]
+        elif color == "two":
+            rgb = [args["from_red"], args["from_green"], args["from_blue"]]
+        return {
+            "on": snapshot["on"],
+            "brightness": snapshot["brightness"],
+            "rgb_color": rgb,
+            # These two are plain colours, not effects, to the outside.
+            "effect": None if effect in ("white", DEFAULT_EFFECT) else effect,
+            "params": args,
+        }
+
+    def _turn_on(self):
+        name, args = self._effect, self._args
+        if name is None:
+            name, args = DEFAULT_EFFECT, validate_args(DEFAULT_EFFECT, None)
+        self._stop_animation()
+        self._start_animation(name, args)
+        self._effect, self._args = name, args
+        self._on = True
+
+    def _apply_brightness(self, value: int):
+        self._brightness = value
+        self.strip.setBrightness(value)
+
+    def _change_brightness(self, value: int):
+        redraw = self._effect in STATIC_EFFECTS and self.animation_thread is not None
+        if redraw:
+            self.animation_thread.join()
+        self._apply_brightness(value)
+        if redraw:
+            # No clear and no show before this, so the strip does not flicker.
+            self._start_animation(self._effect, self._args)
+        else:
+            self.strip.show()
 
     def _start_animation(self, name: str, args: dict):
         animation = EFFECT_CLASSES[name](self.strip, **args)
