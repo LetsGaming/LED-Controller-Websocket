@@ -29,3 +29,14 @@ export function brightnessToPercent(value: number): number {
 export function percentToBrightness(percent: number): number {
   return Math.round((percent * CHANNEL_MAX) / 100)
 }
+
+export const sameColor = (a: Rgb, b: Rgb): boolean => a.every((channel, i) => channel === b[i])
+
+export const cssColor = ([r, g, b]: Rgb): string => `rgb(${r}, ${g}, ${b})`
+
+export const rgbToHex = (rgb: Rgb): string => `#${rgb.map((channel) => channel.toString(16).padStart(2, '0')).join('')}`
+
+export function hexToRgb(hex: string): Rgb {
+  const value = parseInt(hex.slice(1), 16)
+  return [value >> 16, (value >> 8) & CHANNEL_MAX, value & CHANNEL_MAX]
+}

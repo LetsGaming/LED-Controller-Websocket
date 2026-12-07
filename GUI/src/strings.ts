@@ -12,6 +12,25 @@ export const strings = {
   reading: 'Reading',
   notResponding: 'Not responding',
   serverDown: 'Cannot reach the server',
+  power: (stripName: string) => `Power ${stripName}`,
+  updatedAgo: (minutes: number) => (minutes < 1 ? 'Updated less than 1 min ago' : `Updated ${minutes} min ago`),
+  mode: 'Mode',
+  customColor: 'Custom color',
+  hue: 'Hue',
+  saturation: 'Saturation',
+  colorNumber: (position: number) => `Color ${position}`,
+  removeColor: (position: number) => `Remove color ${position}`,
+  addColor: 'Add color',
+  colorNames: {
+    warmWhite: 'Warm white',
+    white: 'White',
+    red: 'Red',
+    orange: 'Orange',
+    yellow: 'Yellow',
+    green: 'Green',
+    blue: 'Blue',
+    purple: 'Purple',
+  },
 }
 
 const requestFailed = 'The request failed. Try again.'

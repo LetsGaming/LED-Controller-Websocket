@@ -1,0 +1,97 @@
+/* Shared base of the native controls. */
+.led-button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--led-space-2);
+  min-width: var(--led-target);
+  min-height: var(--led-target);
+  margin: 0;
+  padding: var(--led-space-2) var(--led-space-3);
+  border: var(--led-stroke) solid var(--led-line);
+  border-radius: var(--led-radius-control);
+  background: transparent;
+  color: var(--led-text);
+  font: var(--led-weight) var(--led-font-body) / var(--led-line-height) var(--led-font);
+  cursor: pointer;
+  transition:
+    background-color var(--led-change),
+    color var(--led-change),
+    transform var(--led-press);
+}
+
+.led-button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.led-button:disabled,
+.led-range:disabled {
+  opacity: var(--led-disabled-opacity);
+  cursor: default;
+}
+
+.led-button:focus-visible,
+.led-range:focus-visible,
+.led-color-input:focus-visible {
+  outline: var(--led-stroke-strong) solid var(--led-focus);
+  outline-offset: var(--led-stroke-strong);
+}
+
+.led-range {
+  appearance: none;
+  width: 100%;
+  height: var(--led-target);
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+/* The two vendor selectors cannot share one rule: an unknown selector drops the whole list. */
+.led-range::-webkit-slider-runnable-track {
+  box-sizing: border-box;
+  height: var(--led-track);
+  border: var(--led-stroke) solid var(--led-line);
+  border-radius: var(--led-radius-round);
+  background: linear-gradient(to right, var(--led-fill) var(--led-range-fill), var(--led-sunk) var(--led-range-fill));
+}
+
+.led-range::-moz-range-track {
+  box-sizing: border-box;
+  height: var(--led-track);
+  border: var(--led-stroke) solid var(--led-line);
+  border-radius: var(--led-radius-round);
+  background: linear-gradient(to right, var(--led-fill) var(--led-range-fill), var(--led-sunk) var(--led-range-fill));
+}
+
+.led-range::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--led-thumb);
+  height: var(--led-thumb);
+  margin-top: calc((var(--led-track) - var(--led-thumb)) / 2 - var(--led-stroke));
+  border: 0;
+  border-radius: var(--led-radius-round);
+  background: var(--led-fill);
+}
+
+.led-range::-moz-range-thumb {
+  width: var(--led-thumb);
+  height: var(--led-thumb);
+  border: 0;
+  border-radius: var(--led-radius-round);
+  background: var(--led-fill);
+}
+
+.led-field {
+  display: grid;
+  gap: var(--led-space-1);
+  font: var(--led-weight) var(--led-font-body) / var(--led-line-height) var(--led-font);
+  color: var(--led-text);
+}
+
+.led-field-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--led-space-3);
+}

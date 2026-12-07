@@ -5,6 +5,7 @@ export default defineConfigWithVueTs(
   { ignores: ['dist/**'] },
   pluginVue.configs['flat/essential'],
   vueTsConfigs.recommended,
+  { rules: { 'vue/multi-word-component-names': ['error', { ignores: ['Swatches'] }] } },
   // TODO(P5): remove this block once the existing code is fixed.
   {
     rules: {
