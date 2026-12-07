@@ -14,6 +14,7 @@ export const strings = {
   serverDown: 'Cannot reach the server',
   power: (stripName: string) => `Power ${stripName}`,
   updatedAgo: (minutes: number) => (minutes < 1 ? 'Updated less than 1 min ago' : `Updated ${minutes} min ago`),
+  openStrip: 'Open strip',
   mode: 'Mode',
   customColor: 'Custom color',
   hue: 'Hue',

@@ -105,14 +105,14 @@ const isSelected = (rgb: Rgb) => props.rgb !== null && sameColor(props.rgb, rgb)
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--led-target), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--led-swatch-ring), 1fr));
   justify-items: center;
   gap: var(--led-space-2);
 }
 
 .swatch {
-  width: var(--led-target);
-  height: var(--led-target);
+  width: var(--led-swatch-ring);
+  height: var(--led-swatch-ring);
   padding: var(--led-stroke-strong);
   border: var(--led-stroke-strong) solid transparent;
   border-radius: var(--led-radius-round);

@@ -1,6 +1,7 @@
 <template>
   <div class="tile" :class="{ muted: freshness === 'stale' || freshness === 'failed' }">
     <button type="button" class="led-button body" @click="emit('open')">
+      <span class="led-visually-hidden">{{ strings.openStrip }}</span>
       <span class="name">{{ strip.name }}</span>
       <span class="state">
         <span v-for="line in lines" :key="line">{{ line }}</span>
@@ -58,6 +59,7 @@ const lines = computed(() => {
 }
 
 .body {
+  position: relative;
   flex: 1;
   flex-direction: column;
   align-items: stretch;
@@ -81,11 +83,7 @@ const lines = computed(() => {
   font-size: var(--led-font-meta);
 }
 
-.muted .name {
-  color: var(--led-muted);
-}
-
-.muted .color-bar {
+.muted :deep(.fill) {
   opacity: var(--led-disabled-opacity);
 }
 </style>

@@ -59,6 +59,54 @@ describe('BrightnessSlider', () => {
     expect(wrapper.emitted('commit')).toBeUndefined()
   })
 
+  it.each([
+    ['pointerup before change', ['pointerup', 'change']],
+    ['change before pointerup', ['change', 'pointerup']],
+  ])('commits and stays put with %s', async (_, events) => {
+    const { wrapper, input, drag } = slider(0)
+    await input.trigger('pointerdown')
+    await drag(40)
+    for (const event of events) await input.trigger(event)
+    expect(input.element.value).toBe('40')
+    expect(wrapper.emitted('commit')).toEqual([[102]])
+    await wrapper.setProps({ value: 255 })
+    expect(input.element.value).toBe('100')
+  })
+
+  it('follows the strip again after a drag back to the start', async () => {
+    const { wrapper, input, drag } = slider(128)
+    await input.trigger('pointerdown')
+    await drag(90)
+    await drag(50)
+    await input.trigger('pointerup')
+    await wrapper.setProps({ value: 255 })
+    expect(input.element.value).toBe('100')
+    expect(wrapper.emitted('commit')).toBeUndefined()
+  })
+
+  it('commits a held arrow key once, on keyup', async () => {
+    const { wrapper, input, drag } = slider(0)
+    for (const percent of [1, 2, 3]) {
+      await input.trigger('keydown', { key: 'ArrowRight' })
+      await drag(percent)
+      await input.trigger('change')
+    }
+    await wrapper.setProps({ value: 255 })
+    expect(input.element.value).toBe('3')
+    expect(wrapper.emitted('commit')).toBeUndefined()
+    await input.trigger('keyup', { key: 'ArrowRight' })
+    expect(wrapper.emitted('commit')).toEqual([[8]])
+  })
+
+  it('commits a held key when focus leaves before keyup', async () => {
+    const { wrapper, input, drag } = slider(0)
+    await input.trigger('keydown', { key: 'End' })
+    await drag(100)
+    await input.trigger('change')
+    await input.trigger('blur')
+    expect(wrapper.emitted('commit')).toEqual([[255]])
+  })
+
   it('has no figure without a value until it is used', async () => {
     const { wrapper, drag } = slider(null)
     expect(wrapper.text()).not.toContain('%')

@@ -1,5 +1,5 @@
 <template>
-  <div class="color-list">
+  <div ref="root" class="color-list">
     <ul>
       <li v-for="(color, index) in list" :key="index">
         <input
@@ -14,13 +14,13 @@
           class="led-button"
           :aria-label="strings.removeColor(index + 1)"
           :disabled="list.length <= MIN_COLORS"
-          @click="remove(index)"
+          @click="remove(index, $event)"
         >
           <ion-icon :icon="close" aria-hidden="true" />
         </button>
       </li>
     </ul>
-    <button type="button" class="led-button" :disabled="list.length >= MAX_COLORS" @click="add">
+    <button type="button" class="led-button" :disabled="list.length >= MAX_COLORS" @click="add($event)">
       {{ strings.addColor }}
     </button>
   </div>
@@ -29,7 +29,7 @@
 <script setup lang="ts">
 import { IonIcon } from '@ionic/vue'
 import { close } from 'ionicons/icons'
-import { ref, watch } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import { hexToRgb, rgbToHex } from '../lib/color'
 import { WARM_WHITE } from '../lib/palette'
 import { strings } from '../strings'
@@ -44,9 +44,18 @@ const emit = defineEmits<{ commit: [colors: Rgb[]] }>()
 // A local copy, so a second edit before the strip answers builds on the first.
 const list = ref<Rgb[]>([...props.colors])
 watch(
-  () => props.colors,
-  (colors) => (list.value = [...colors]),
+  () => JSON.stringify(props.colors),
+  () => (list.value = [...props.colors]),
 )
+
+const root = ref<HTMLElement>()
+// A button that is removed or disabled drops the keyboard focus.
+const keepFocus = async (event: Event, index: number) => {
+  const button = event.currentTarget as HTMLButtonElement
+  await nextTick()
+  if (button.isConnected && !button.disabled) return
+  root.value?.querySelectorAll('input')[Math.min(index, list.value.length - 1)]?.focus()
+}
 
 const commit = (colors: Rgb[]) => {
   list.value = colors
@@ -56,8 +65,14 @@ const change = (index: number, event: Event) => {
   const next = hexToRgb((event.target as HTMLInputElement).value)
   commit(list.value.map((color, i) => (i === index ? next : color)))
 }
-const remove = (index: number) => commit(list.value.filter((_, i) => i !== index))
-const add = () => commit([...list.value, [...WARM_WHITE]])
+const remove = (index: number, event: Event) => {
+  commit(list.value.filter((_, i) => i !== index))
+  void keepFocus(event, index)
+}
+const add = (event: Event) => {
+  commit([...list.value, [...WARM_WHITE]])
+  void keepFocus(event, list.value.length - 1)
+}
 </script>
 
 <style scoped>

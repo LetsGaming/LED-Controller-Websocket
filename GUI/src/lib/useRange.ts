@@ -1,22 +1,46 @@
 import { ref, watch } from 'vue'
 
+const STEP_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'])
+
 /**
- * State of a range input that commits on release. While the user holds or moves the thumb,
- * a new source value does not move it.
+ * State of a range input that commits on release (pointer up or key up). While the user holds
+ * or moves the thumb, a new source value does not move it.
  */
 export function useRange<T extends number | null>(source: () => T, commit: (value: number) => void) {
   const value = ref<number | null>(source())
+  let start: number | null = null
   let held = false
   let moved = false
+  let keying = false
 
+  const read = (event: Event) => Number((event.target as HTMLInputElement).value)
+  const grab = () => {
+    held = true
+    start = value.value
+  }
   const reset = () => {
     held = false
     moved = false
+    keying = false
     value.value = source()
   }
-  const release = () => {
+  const send = (next: number) => {
     held = false
-    if (!moved) reset()
+    moved = false
+    commit(next)
+  }
+  // The browser sends no `change` for a thumb that ends where it started.
+  // It can send `change` before `pointerup`, which leaves nothing to release.
+  const release = () => {
+    if (!held || keying) return
+    held = false
+    if (!moved || value.value === start) reset()
+  }
+  const releaseKey = () => {
+    if (!keying) return
+    keying = false
+    if (moved && value.value !== start) send(value.value!)
+    else reset()
   }
 
   watch(source, (next) => {
@@ -24,21 +48,26 @@ export function useRange<T extends number | null>(source: () => T, commit: (valu
   })
 
   const listeners = {
-    pointerdown: () => {
-      held = true
-    },
+    pointerdown: grab,
     pointerup: release,
-    blur: release,
     pointercancel: reset,
+    keydown: (event: KeyboardEvent) => {
+      if (keying || !STEP_KEYS.has(event.key)) return
+      keying = true
+      grab()
+    },
+    keyup: (event: KeyboardEvent) => {
+      if (STEP_KEYS.has(event.key)) releaseKey()
+    },
+    blur: () => (keying ? releaseKey() : release()),
     input: (event: Event) => {
       moved = true
-      value.value = Number((event.target as HTMLInputElement).value)
+      value.value = read(event)
     },
+    // A held key sends `change` on every repeat.
     change: (event: Event) => {
-      held = false
-      moved = false
-      value.value = Number((event.target as HTMLInputElement).value)
-      commit(value.value)
+      value.value = read(event)
+      if (!keying) send(value.value)
     },
   }
 

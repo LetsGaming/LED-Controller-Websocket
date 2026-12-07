@@ -55,6 +55,11 @@ describe('StripTile', () => {
     expect(wrapper.findAll('button')[1].attributes('disabled')).toBeDefined()
   })
 
+  it('says that the body opens the strip', () => {
+    const body = tile('fresh').findAll('button')[0]
+    expect(body.get('.led-visually-hidden').text()).toBe(strings.openStrip)
+  })
+
   it('renders no raw effect identifier', () => {
     expect(tile('fresh').html()).not.toContain('color_chase')
   })
