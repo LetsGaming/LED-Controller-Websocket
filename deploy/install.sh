@@ -84,7 +84,7 @@ service_state() {
 check_entry() {
   case $1 in
     "" | . | .. | */* | config.json | saved_animation.json | saved_animation.json.tmp | logs | \
-      .new | .previous | .swap-in | .swap-out | *.trash)
+      .new | .previous | .restore | .swap-in | .swap-out | *.trash)
       die "unexpected entry in a release: $1"
       ;;
   esac
@@ -98,6 +98,14 @@ write_marker() {
   sync
 }
 
+# The new version is in place: the replaced one goes, so a second rollback cannot return to it.
+finish_restore() {
+  local dir=$root/$1
+  discard "$dir/.previous"
+  rmdir -- "$dir/.restore"
+  sync
+}
+
 # Safe to run again after an interruption at any point.
 recover_part() {
   local dir=$root/$1 entry
@@ -105,7 +113,13 @@ recover_part() {
     while IFS= read -r entry; do
       [[ -n $entry ]] || continue
       check_entry "$entry"
-      if [[ -e $dir/$entry || -L $dir/$entry ]]; then remove_tree "$dir/$entry"; fi
+      [[ -e $dir/$entry || -L $dir/$entry ]] || continue
+      # During a rollback this is the only copy of the version being restored.
+      if [[ -d $dir/.restore ]]; then
+        mv -- "$dir/$entry" "$dir/.restore/"
+      else
+        remove_tree "$dir/$entry"
+      fi
     done <"$dir/.swap-in"
     write_marker "$dir/.swap-out" ""
     rm -f -- "$dir/.swap-in"
@@ -123,22 +137,31 @@ recover_part() {
     sync
     log "$1: undid an interrupted update"
   fi
+  if [[ -d $dir/.restore ]]; then
+    if [[ -z $(find "$dir/.restore" -mindepth 1 -maxdepth 1) ]]; then
+      finish_restore "$1"
+    else
+      if [[ -d $dir/.previous ]]; then rmdir -- "$dir/.previous"; fi
+      mv -- "$dir/.restore" "$dir/.previous"
+      sync
+    fi
+  fi
 }
 
 needs_recovery() {
-  [[ -f $root/$1/.swap-in || -f $root/$1/.swap-out ]]
+  [[ -f $root/$1/.swap-in || -f $root/$1/.swap-out || -d $root/$1/.restore ]]
 }
 
-# Moves the release in $dir/.new into place and keeps the replaced one in $dir/.previous.
+# Moves the release in $dir/<source> into place and keeps the replaced one in $dir/.previous.
 swap_part() {
-  local part=$1 dir=$root/$1 entry
+  local part=$1 dir=$root/$1 source=$root/$1/$2 entry
   local -a new=() old=()
   local -A seen=()
 
   while IFS= read -r entry; do
     check_entry "$entry"
     new+=("$entry")
-  done <"$dir/.new/.files"
+  done <"$source/.files"
 
   if [[ -f $dir/.files ]]; then
     while IFS= read -r entry; do
@@ -160,21 +183,20 @@ swap_part() {
   sync
   write_marker "$dir/.swap-in" "${new[@]}"
   rm -f -- "$dir/.swap-out"
-  for entry in "${new[@]}"; do mv -- "$dir/.new/$entry" "$dir/"; done
+  for entry in "${new[@]}"; do mv -- "$source/$entry" "$dir/"; done
   sync
   rm -f -- "$dir/.swap-in"
   sync
 
-  rmdir -- "$dir/.new"
-  if [[ ! -f $dir/.previous/VERSION ]]; then discard "$dir/.previous"; fi
 }
 
+# Not through .new: a later run deletes that as a leftover.
 restore_previous() {
   local dir=$root/$1
-  discard "$dir/.new"
-  mv -- "$dir/.previous" "$dir/.new"
-  swap_part "$1"
-  discard "$dir/.previous"
+  mv -- "$dir/.previous" "$dir/.restore"
+  sync
+  swap_part "$1" .restore
+  finish_restore "$1"
 }
 
 stop_service() {
@@ -220,14 +242,19 @@ install_unit() {
   "$systemctl" daemon-reload
 }
 
-prepare_server_user() {
+ensure_server_user() {
+  local group=(--user-group)
+  ((use_service)) && [[ ${LED_SKIP_USER:-} != 1 ]] || return 0
+  ! id -u "$server_user" >/dev/null 2>&1 || return 0
+  if getent group "$server_user" >/dev/null; then group=(--gid "$server_user"); fi
+  useradd --system "${group[@]}" --no-create-home --shell /usr/sbin/nologin "$server_user"
+}
+
+prepare_server_logs() {
   local logs=$root/server/logs
   [[ ! -L $logs ]] || die "$logs is a symlink"
   mkdir -p -- "$logs"
   [[ ${LED_SKIP_USER:-} != 1 ]] || return 0
-  if ! id -u "$server_user" >/dev/null 2>&1; then
-    useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "$server_user"
-  fi
   chown -R -h "$server_user:" "$logs"
 }
 
@@ -244,6 +271,24 @@ fetch_asset() {
   [[ -n $line ]] || die "SHA256SUMS does not list $name"
   (cd "$work" && printf '%s\n' "$line" | sha256sum -c - >/dev/null 2>&1) ||
     die "checksum mismatch: $name"
+}
+
+read_id() {
+  local id=0
+  if [[ -f $1 ]]; then id=$(<"$1"); fi
+  [[ $id =~ ^[0-9]+$ ]] || id=0
+  echo "$id"
+}
+
+# The parts' own ids count too, in case a power cut came before .last-update was written.
+last_update() {
+  local last part id
+  last=$(read_id "$root/.last-update")
+  for part in "${all_parts[@]}"; do
+    id=$(read_id "$root/$part/.update-id")
+    if ((id > last)); then last=$id; fi
+  done
+  echo "$last"
 }
 
 # Builds the new release in $root/<part>/.new, or sets is_current if that version is installed.
@@ -294,6 +339,7 @@ stage_part() {
     fi
   done < <(find "$staged/.venv" -maxdepth 2 -type f -print0)
 
+  echo "$update_id" >"$staged/.update-id"
   (cd "$staged" && find . -mindepth 1 -maxdepth 1 ! -name .files | sed 's|^\./||') >"$work/files"
   echo .files >>"$work/files"
   cp -- "$work/files" "$staged/.files"
@@ -315,7 +361,7 @@ configure_part() {
   local part=$1
   write_config "$part"
   ((use_service)) || return 0
-  if [[ $part == server ]]; then prepare_server_user; fi
+  if [[ $part == server ]]; then prepare_server_logs; fi
   install_unit "$part"
   if [[ $command == "$part" ]]; then "$systemctl" enable "$(unit_name "$part")"; fi
 }
@@ -329,7 +375,10 @@ apply_part() {
     was=$(service_state "$part")
     stop_service "$part"
   fi
-  swap_part "$part"
+  swap_part "$part" .new
+  rmdir -- "$dir/.new"
+  if [[ ! -f $dir/.previous/VERSION ]]; then discard "$dir/.previous"; fi
+  write_marker "$root/.last-update" "$update_id"
   configure_part "$part"
   log "$part: installed $version"
 
@@ -364,9 +413,9 @@ rollback_part() {
   restore_previous "$part"
   configure_part "$part"
   log "$part: restored $(<"$dir/VERSION")"
-  if [[ $was != inactive ]]; then
-    start_service "$part"
-    stays_up "$part" || die "$part: the service does not stay up: journalctl -u $(unit_name "$part")"
+  if [[ $was != inactive ]] && ! { start_service "$part" && stays_up "$part"; }; then
+    echo "$part: the service does not stay up: journalctl -u $(unit_name "$part")" >&2
+    rollback_failed=1
   fi
   stopped_unit=
 }
@@ -409,11 +458,12 @@ cleanup() {
 lock() {
   command -v flock >/dev/null 2>&1 || return 0
   exec 9>"$root/.lock"
-  flock -n 9 || die "another install or update is running"
+  flock "$@" 9 || die "another install or update is running"
 }
 
 main() {
   local part action=update
+  rollback_failed=0
   command=
   requested=
 
@@ -464,7 +514,8 @@ main() {
     mkdir -p -- "$root"
     created_root=1
   fi
-  lock
+  # A unit starting during an update waits for it, then looks for markers again.
+  if [[ $action == recover ]]; then lock -w 60; else lock -n; fi
   locked=1
   for part in "${all_parts[@]}"; do
     [[ ! -L $root/$part ]] || die "$root/$part is a symlink"
@@ -473,7 +524,7 @@ main() {
   [[ $action != recover ]] || return 0
 
   # A killed run cannot clean up after itself.
-  for part in "$root"/.tmp.* "$root"/{client,server}/{.new,*.trash}; do
+  for part in "$root"/.tmp.* "$root"/{client,server}/{.new,*.trash,.*.trash}; do
     if [[ -e $part ]]; then remove_tree "$part"; fi
   done
 
@@ -488,11 +539,17 @@ main() {
   fi
 
   if [[ $action == rollback ]]; then
+    local last
+    last=$(last_update)
     for part in "${parts[@]}"; do
-      if [[ -f $root/$part/.previous/VERSION ]]; then changed+=("$part"); fi
+      if [[ -f $root/$part/.previous/VERSION && $(read_id "$root/$part/.update-id") == "$last" ]]; then
+        changed+=("$part")
+      fi
     done
     ((${#changed[@]})) || die "there is no previous version to restore"
+    if [[ " ${changed[*]} " == *" server "* ]]; then ensure_server_user; fi
     for part in "${changed[@]}"; do rollback_part "$part"; done
+    ((!rollback_failed)) || die "restored, but not every service is up"
     return 0
   fi
 
@@ -503,11 +560,13 @@ main() {
   fetch_asset install.sh
 
   local -a current=()
+  update_id=$(($(last_update) + 1))
   for part in "${parts[@]}"; do
     stage_part "$part"
     if ((is_current)); then current+=("$part"); else changed+=("$part"); fi
   done
 
+  if [[ " ${parts[*]} " == *" server "* ]]; then ensure_server_user; fi
   install_self
   for part in "${current[@]}"; do configure_part "$part"; done
   for part in "${changed[@]}"; do apply_part "$part"; done

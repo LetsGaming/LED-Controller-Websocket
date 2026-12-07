@@ -55,6 +55,7 @@ case $1 in
     echo inactive >"$FAKE_STATE/$part"
     ;;
   start)
+    [[ $part != "${FAKE_START_FAIL:-}" ]] || exit 1
     case $(cat "$LED_ROOT/$part/VERSION" 2>/dev/null) in
       *-bad) echo failed >"$FAKE_STATE/$part" ;;
       *) echo active >"$FAKE_STATE/$part" ;;
@@ -198,7 +199,7 @@ cat >"$work/stubs/mv" <<FAKE
 n=\$((\$(cat "$work/moves") + 1))
 echo \$n >"$work/moves"
 if [[ \$n == "\$KILL_AT" ]]; then
-  kill -9 \$PPID
+  [[ \${MV_MODE:-kill} == fail ]] || kill -9 \$PPID
   exit 1
 fi
 exec "$real_mv" "\$@"
@@ -258,5 +259,162 @@ if update; then fail "bad release was accepted"; fi
 assert_version "$client" v2.0.0
 [[ $(cat "$FAKE_STATE/client") == active ]] || fail "service not running after rollback"
 assert_clean
+
+save_state() {
+  rm -rf "$work/saved"
+  mkdir "$work/saved"
+  cp -r "$LED_ROOT" "$LED_UNIT_DIR" "$FAKE_STATE" "$work/saved/"
+}
+
+load_state() {
+  rm -rf "$LED_ROOT" "$LED_UNIT_DIR" "$FAKE_STATE"
+  cp -r "$work/saved/root" "$work/saved/units" "$work/saved/state" "$work/"
+  cp "$repo/deploy/install.sh" "$LED_BIN_DIR/led-update"
+}
+
+# Runs led-update with the Nth mv killing the script or failing. Returns 1 when there is no Nth mv.
+interrupt() {
+  local mode=$1 at=$2
+  shift 2
+  load_state
+  echo 0 >"$work/moves"
+  { MV_MODE=$mode KILL_AT=$at PATH=$work/stubs:$PATH update "$@" || true; } 2>/dev/null
+  (($(cat "$work/moves") >= at)) || return 1
+  cp "$repo/deploy/install.sh" "$LED_BIN_DIR/led-update"
+  update --recover || fail "recovery after $mode at move $at"
+}
+
+assert_whole_with_fallback() {
+  local fallback=$1 current=$2 where=$3
+  if [[ $(cat "$client/VERSION") == "$current" ]]; then
+    assert_version "$client" "$current"
+    assert_version "$client/.previous" "$fallback"
+  else
+    echo "$where: $(cat "$client/VERSION")" >>"$work/log"
+    assert_version "$client" "$fallback"
+  fi
+  [[ ! -e $client/.restore ]] || fail "$where: .restore left behind"
+}
+
+fresh() {
+  rm -rf "$LED_ROOT" "$LED_BIN_DIR" "$LED_UNIT_DIR" "$FAKE_STATE"
+  mkdir -p "$LED_UNIT_DIR" "$FAKE_STATE"
+  latest v1.0.0
+}
+
+echo "power loss or a failed mv during --rollback keeps the previous version"
+fresh
+installer client || fail "install"
+update --version v2.0.0 || fail "update"
+echo active >"$FAKE_STATE/client"
+save_state
+for mode in kill fail; do
+  at=1
+  while interrupt "$mode" "$at" --rollback; do
+    assert_whole_with_fallback v1.0.0 v2.0.0 "$mode at $at"
+    if [[ $(cat "$client/VERSION") == v2.0.0 ]]; then
+      update --rollback || fail "rollback after $mode at move $at"
+      assert_version "$client" v1.0.0
+    fi
+    assert_clean
+    at=$((at + 1))
+  done
+  ((at > 8)) || fail "only $at interruption points"
+done
+
+echo "power loss or a failed mv during an automatic rollback keeps the previous version"
+fresh
+latest v2.0.0
+installer client || fail "install"
+echo active >"$FAKE_STATE/client"
+save_state
+for mode in kill fail; do
+  at=1
+  while interrupt "$mode" "$at" --version v3.0.0-bad; do
+    assert_whole_with_fallback v2.0.0 v3.0.0-bad "auto $mode at $at"
+    at=$((at + 1))
+  done
+  ((at > 15)) || fail "only $at interruption points"
+done
+
+echo "--recover waits for the lock and looks again"
+mkdir "$work/lockstubs"
+cat >"$work/lockstubs/flock" <<'FAKE'
+#!/usr/bin/env bash
+echo "$*" >>"$FAKE_STATE/flock"
+# Stands for the other run finishing while this one waits.
+if [[ -n ${FAKE_FINISH:-} ]]; then rm -f "$FAKE_FINISH"; fi
+FAKE
+chmod +x "$work/lockstubs/flock"
+fresh
+installer client || fail "install"
+: >"$client/.swap-in"
+FAKE_FINISH=$client/.swap-in PATH=$work/lockstubs:$PATH update --recover || fail "recover"
+grep -qx -- "-w 60 9" "$FAKE_STATE/flock" || fail "--recover does not wait for the lock"
+! grep -q interrupted "$work/log" || fail "--recover did not look again"
+assert_version "$client" v1.0.0
+PATH=$work/lockstubs:$PATH update || fail "update"
+grep -qx -- "-n 9" "$FAKE_STATE/flock" || fail "update must not wait for the lock"
+
+echo "leftover trash is removed"
+mkdir "$client/.new.trash" "$client/.previous.trash"
+update || fail "update"
+[[ ! -e $client/.new.trash && ! -e $client/.previous.trash ]] || fail "trash not swept"
+
+echo "the service user is created before the service stops"
+mkdir "$work/userstubs"
+cat >"$work/userstubs/id" <<'FAKE'
+#!/usr/bin/env bash
+exit 1
+FAKE
+cat >"$work/userstubs/getent" <<'FAKE'
+#!/usr/bin/env bash
+[[ -n ${FAKE_GROUP:-} ]]
+FAKE
+cat >"$work/userstubs/useradd" <<'FAKE'
+#!/usr/bin/env bash
+echo "useradd $*" >>"$FAKE_STATE/calls"
+[[ -z ${FAKE_USERADD_FAIL:-} ]]
+FAKE
+printf '#!/usr/bin/env bash\n' >"$work/userstubs/chown"
+chmod +x "$work/userstubs/"*
+fresh
+installer server || fail "install"
+echo active >"$FAKE_STATE/server"
+latest v2.0.0
+: >"$FAKE_STATE/calls"
+if FAKE_USERADD_FAIL=1 LED_SKIP_USER=0 PATH=$work/userstubs:$PATH update; then fail "useradd failure ignored"; fi
+! grep -q "^stop " "$FAKE_STATE/calls" || fail "service stopped before the user existed"
+assert_version "$server" v1.0.0
+: >"$FAKE_STATE/calls"
+FAKE_GROUP=1 LED_SKIP_USER=0 PATH=$work/userstubs:$PATH update || fail "update with an existing group"
+grep -q "^useradd .*--gid led .*led$" "$FAKE_STATE/calls" || fail "existing group not used"
+[[ $(grep -n -m1 "^useradd" "$FAKE_STATE/calls" | cut -d: -f1) -lt \
+  $(grep -n -m1 "^stop" "$FAKE_STATE/calls" | cut -d: -f1) ]] || fail "useradd after the stop"
+
+echo "--rollback restores only what the last update changed"
+fresh
+installer client || fail "install client"
+update --version v2.0.0 || fail "update client"
+installer server || fail "install server"
+update --version v2.0.0 || fail "update server"
+update --rollback || fail "rollback"
+assert_version "$server" v1.0.0
+assert_version "$client" v2.0.0
+if update --rollback; then fail "second rollback did something"; fi
+assert_version "$client" v2.0.0
+
+echo "a failed start during --rollback still restores the other part"
+fresh
+installer client || fail "install client"
+installer server || fail "install server"
+update --version v2.0.0 || fail "update"
+echo active >"$FAKE_STATE/client"
+echo active >"$FAKE_STATE/server"
+if FAKE_START_FAIL=client update --rollback; then fail "failed start not reported"; fi
+grep -q "journalctl -u led-client.service" "$work/log" || fail "no journalctl hint"
+assert_version "$client" v1.0.0
+assert_version "$server" v1.0.0
+[[ $(cat "$FAKE_STATE/server") == active ]] || fail "server not restarted"
 
 echo "PASS"
