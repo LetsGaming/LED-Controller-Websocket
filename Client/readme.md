@@ -14,6 +14,8 @@ cd Client
 sudo ../.venv/bin/python main.py --name NAME
 ```
 
+pip compiles `rpi_ws281x` from source if it finds no ready package. Then it needs a C compiler and the Python headers (on Raspberry Pi OS: `sudo apt install build-essential python3-dev`).
+
 Edit `config.json` before the first start. The client does not start without it. `--name` is optional; the default is the host name.
 
 The LED driver needs root. Use the full path of the venv's Python with `sudo`, because plain `sudo python` uses the system Python.
