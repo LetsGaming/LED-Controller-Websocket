@@ -5,7 +5,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from websockets.exceptions import ConnectionClosed
+from websockets.exceptions import ConnectionClosed, InvalidStatus
 from websockets.frames import Frame, Opcode
 from websockets.sync.client import connect
 
@@ -415,3 +415,13 @@ def test_concurrent_start_calls_start_once():
         assert all(isinstance(error, RuntimeError) for error in errors if error)
     finally:
         hub.stop()
+
+
+def test_origin_header_is_rejected(hub):
+    uri = f"ws://127.0.0.1:{hub.port}"
+    with pytest.raises(InvalidStatus) as error:
+        connect(uri, origin="http://evil.example", open_timeout=WAIT, legacy=True)
+    assert error.value.response.status_code == 403
+    with connect(uri, open_timeout=WAIT, legacy=True) as socket:
+        socket.send(json.dumps(hello()))
+        wait_until(lambda: hub.get("a") is not None)

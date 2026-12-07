@@ -4,10 +4,12 @@ import copy
 import json
 import threading
 import uuid
+from http import HTTPStatus
 
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 from websockets.frames import CloseCode
+from websockets.http11 import Request, Response
 
 from utils.logger import LOGGER
 
@@ -91,6 +93,14 @@ def _parse_state(value) -> dict:
     if not valid:
         raise _BadMessage("invalid state")
     return {"on": on, "brightness": brightness, "rgb_color": rgb, "effect": effect, "params": params}
+
+
+def _reject_browsers(socket: ServerConnection, request: Request) -> Response | None:
+    # Browsers always send Origin and strips never do. Any web page could otherwise register as a strip.
+    if "Origin" not in request.headers:
+        return None
+    LOGGER.warning("Rejecting a browser connection from %s", socket.remote_address)
+    return socket.respond(HTTPStatus.FORBIDDEN, "Browser connections are not allowed\n")
 
 
 class _Connection:
@@ -229,7 +239,9 @@ class StripHub:
 
     async def _serve(self, host: str, port: int, ready: concurrent.futures.Future) -> None:
         try:
-            server = await serve(self._handle, host, port, max_size=MAX_MESSAGE_BYTES)
+            server = await serve(
+                self._handle, host, port, max_size=MAX_MESSAGE_BYTES, process_request=_reject_browsers
+            )
         except BaseException as error:
             ready.set_exception(error)
             return
