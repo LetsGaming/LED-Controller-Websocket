@@ -1,0 +1,14 @@
+[Unit]
+Description=LED Controller server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=led
+WorkingDirectory=/opt/LED-Controller-Websocket/Server
+ExecStart=/opt/LED-Controller-Websocket/.venv/bin/python app.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
