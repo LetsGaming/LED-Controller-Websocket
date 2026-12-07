@@ -55,7 +55,7 @@ On Windows PowerShell, use `python -m venv .venv` and `.venv\Scripts\Activate.ps
 | `api.allowed_origins` | none | web addresses of the GUI that browsers may call the API from |
 | `websocket.port` | `8888` | strip hub port |
 
-An origin is scheme, host and port, exactly as the browser shows the GUI, without a path. The template entries do not match the GUI development server. Replace them, for example:
+An origin is scheme, host and port, exactly as the browser shows the GUI, without a path. The template allows the GUI development server on the same machine (`http://localhost:5173`). Replace the other entries, for example:
 
 ```json
 "allowed_origins": ["http://localhost:5173", "http://192.168.2.10:5173"]
@@ -130,7 +130,8 @@ The protocol and the HTTP API changed. Old and new parts do not work together.
 4. Compare each `config.json` with its `config_structure.json`:
    - `websocket.allow_duplicate_names` (server) is gone. Strips are told apart by ID, so equal names are allowed.
    - `websocket.strip_id` (client) is new and optional.
-   - Check `server.port` (GUI) and `api.allowed_origins` (server).
+   - Set `server.port` in `GUI/config.json` to `5000` (the old template had `-1`).
+   - Check `api.allowed_origins` (server).
 
 What happens on a Pi:
 
@@ -138,6 +139,8 @@ What happens on a Pi:
 - With the schedule enabled, the Pi applies the last past schedule time on its first start. The strip can turn on or off at once.
 
 The Android app ID is now `io.github.letsgaming.ledcontroller`. Android treats it as a new app. Remove the old one.
+
+The Android build is untested and probably blocked: the app is served with the `https` scheme, and the API uses `http`.
 
 ## Contributing
 

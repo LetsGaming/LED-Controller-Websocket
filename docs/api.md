@@ -44,6 +44,7 @@ curl -X POST http://localhost:5000/led/all/blink \
 }
 ```
 
+- `id` is one URL path segment: it contains no `/` and is not `.` or `..`. The hub rejects other IDs.
 - `effect` is `null` for `custom_color` and `white` (they are plain colours), and before any effect was set.
 - `rgb_color` is the colour of a one-colour effect, the `from` colour of `fade`, white for `white`, else `null`.
 - `params` are the full arguments of the current effect.

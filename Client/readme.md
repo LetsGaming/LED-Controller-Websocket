@@ -44,7 +44,7 @@ All keys are required.
 |---|---|---|
 | `server_address` | `192.168.2.10` | LAN address of the server (required) |
 | `server_port` | `"8888"` | hub port of the server (required) |
-| `strip_id` | `""` | optional ID, at most 128 characters. Empty: `<Pi serial>-<LED_CHANNEL>` |
+| `strip_id` | `""` | optional ID, at most 128 characters, without `/`, and not `.` or `..`. Empty: `<Pi serial>-<LED_CHANNEL>` |
 
 Each client needs its own ID. Two clients with the same ID replace each other on the server. The generated ID stays the same after a reboot.
 

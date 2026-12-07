@@ -83,8 +83,8 @@ Power, brightness, color and effect come from the strip.
 | State | When | Shows |
 |---|---|---|
 | Fresh | read in the last 30 s | values |
-| Stale | older, or refresh pending | values muted, "Updated 2 min ago" |
-| Failed | last read failed | last values muted, "Not responding", Retry |
+| Stale | older, or refresh pending | last values, color bar muted, "Updated 2 min ago" |
+| Failed | last read failed | last values, color bar muted, "Not responding", Retry |
 | Empty | server answers, no strips | how to connect a strip |
 | Never read | no value yet | "Reading", no value, controls disabled |
 | Server down | list request fails | "Cannot reach the server", Retry. Never "no strips". |

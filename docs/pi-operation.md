@@ -24,6 +24,8 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now led-client
 ```
 
+If pip finds no ready `rpi_ws281x` package, it compiles it. Then first run `sudo apt install build-essential python3-dev`.
+
 The client runs as root, because the LED driver needs it. The strip shows the host name of the Pi. For another name, add `--name "Living room"` to `ExecStart`.
 
 ## Server service
@@ -36,6 +38,7 @@ cp Server/config_structure.json Server/config.json
 nano Server/config.json
 sudo useradd --system --no-create-home led
 sudo install -d -o led -g led Server/logs
+sudo chown -R led:led Server/logs
 sudo cp deploy/led-server.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now led-server
