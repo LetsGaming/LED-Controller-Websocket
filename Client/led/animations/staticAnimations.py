@@ -1,21 +1,21 @@
+from utils.logger import LOGGER
 from utils.utils import *
 
 class SetWhite(Animation):
-    """Set all pixels to white and halfs the brightness."""
+    """Set all pixels to white."""
     def __init__(self, strip):
         super().__init__(self._set_white)
         self.strip = strip
 
     def _set_white(self):
         try:
-            white = Color(255,255,255)
+            white = Color(*limit_white(self.strip, 255, 255, 255))
             self.animationStarted = True
             for i in range(self.strip.numPixels()):
                 self.strip.setPixelColor(i, white)
-            self.strip.setBrightness(127)
             self.strip.show()
-        except Exception as e:
-            print(f"Something went wrong: {e}")
+        except Exception:
+            LOGGER.exception("Animation white failed")
             return False
 
 class FillColor(Animation):
@@ -30,19 +30,15 @@ class FillColor(Animation):
     def _fill_color(self):
         try:
             if validate_rgb_values(self.red, self.green, self.blue):
-                
-                if is_within_range(self.red, 225, 255) and is_within_range(self.green, 225, 255) and is_within_range(self.blue, 225, 255) and self.strip.getBrightness() > 127:
-                    self.strip.setBrightness(127)
-                    self.strip.show()
-                color = Color(self.red, self.green, self.blue)
+                color = Color(*limit_white(self.strip, self.red, self.green, self.blue))
                 for i in range(self.strip.numPixels()):
                     self.strip.setPixelColor(i, color)
                 self.strip.show()
                 return True
             else:
                 return False
-        except Exception as e:
-                print(f"Something went wrong: {e}")
+        except Exception:
+                LOGGER.exception("Animation custom_color failed")
                 return False
 
 class CustomFill(Animation):
@@ -65,17 +61,17 @@ class CustomFill(Animation):
                 self.animationStarted = True
                 # Fill the strip with the specified color
                 for i in range(num_pixels):
-                    self.strip.setPixelColor(i, color)
+                    set_pixel(self.strip, i, color)
                     self.strip.show()
 
                 # Turn off remaining pixels
                 for i in range(num_pixels, self.strip.numPixels()):
-                    self.strip.setPixelColor(i, Color(0, 0, 0))
+                    set_pixel(self.strip, i, Color(0, 0, 0))
                 self.strip.show()
                 return True
             else:
                 return False
 
-        except Exception as e:
-            print(f"Something went wrong: {e}")
+        except Exception:
+            LOGGER.exception("Animation custom_fill failed")
             return False

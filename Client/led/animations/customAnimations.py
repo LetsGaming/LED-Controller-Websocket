@@ -1,5 +1,6 @@
 import random
 import time
+from utils.logger import LOGGER
 from utils.utils import *
 
 class Color_Wipe(Animation):
@@ -31,8 +32,8 @@ class Color_Wipe(Animation):
                         time.sleep(0.05)  # Pause for a short duration
             else:
                 return False
-        except Exception as e:
-            print(f"Something went wrong: {e}")
+        except Exception:
+            LOGGER.exception("Animation color_wipe failed")
             return False
 
 class Theater_Chase(Animation):
@@ -59,7 +60,7 @@ class Theater_Chase(Animation):
                             for i in range(0, self.strip.numPixels(), 3):
                                 if self.stopAnimation:
                                     break
-                                self.strip.setPixelColor(i + q, color)  # Set color to the pixel
+                                set_pixel(self.strip, i + q, color)  # Set color to the pixel
                             self.strip.show()  # Update the LED strip
                             time.sleep(0.05)  # Pause for a short duration
                             if self.stopAnimation:
@@ -67,11 +68,11 @@ class Theater_Chase(Animation):
                             for i in range(0, self.strip.numPixels(), 3):
                                 if self.stopAnimation:
                                     break
-                                self.strip.setPixelColor(i + q, 0)  # Set pixel color to black (turn off the pixel)
+                                set_pixel(self.strip, i + q, 0)  # Set pixel color to black (turn off the pixel)
             else:
                 return False
-        except Exception as e:
-            print(f"Something went wrong: {e}")
+        except Exception:
+            LOGGER.exception("Animation theater_chase failed")
             return False
 
 class Strobe(Animation):
@@ -117,8 +118,8 @@ class Strobe(Animation):
                                 break
             else:
                 return False
-        except Exception as e:
-            print(f"Something went wrong: {e}")
+        except Exception:
+            LOGGER.exception("Animation strobe failed")
             return False
 
 class Color_Chase(Animation):
@@ -168,7 +169,7 @@ class Color_Chase(Animation):
                             if self.stopAnimation:
                                 break
                             if pixel_list[j] >= 0:
-                                self.strip.setPixelColor(pixel_list[j], color)
+                                set_pixel(self.strip, pixel_list[j], color)
 
                         # Turn on the current pixel
                         self.strip.setPixelColor(i, color)
@@ -176,7 +177,7 @@ class Color_Chase(Animation):
 
                         # Turn off the last pixel
                         if i >= tail_length :
-                            self.strip.setPixelColor(i - tail_length , 0)
+                            set_pixel(self.strip, i - tail_length, 0)
                             self.strip.show()
 
                         time.sleep(self.wait_ms / 1000.0)
@@ -187,12 +188,12 @@ class Color_Chase(Animation):
                         if self.stopAnimation:
                             break
                         if pixel_list[i] >= 0:
-                            self.strip.setPixelColor(pixel_list[i], 0)
+                            set_pixel(self.strip, pixel_list[i], 0)
                     self.strip.show()
             else:
                 return False
-        except Exception as e:
-            print(f"Something went wrong: {e}")
+        except Exception:
+            LOGGER.exception("Animation color_chase failed")
             return False
         
 class Custom_Rainbow_Cycle(Animation):
@@ -216,6 +217,6 @@ class Custom_Rainbow_Cycle(Animation):
                         self.strip.setPixelColor(i, custom_wheel((int(i * 256 / self.strip.numPixels()) + j) & 255, self.colors))
                     self.strip.show()
                     time.sleep(0.02)
-        except Exception as e:
-            print(f"Something went wrong: {e}")
+        except Exception:
+            LOGGER.exception("Animation custom_rainbow_cycle failed")
             return False

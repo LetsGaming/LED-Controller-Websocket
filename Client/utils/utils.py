@@ -17,16 +17,34 @@ def is_within_range(value, range_start, range_end):
     """Checks if a given value is within a specified range."""
     return range_start <= value <= range_end
 
+def set_pixel(strip, index: int, color: int) -> None:
+    if 0 <= index < strip.numPixels():
+        strip.setPixelColor(index, color)
+
+def clamp_channel(value: float) -> int:
+    return max(0, min(255, int(value)))
+
+def clamped_color(red: float, green: float, blue: float) -> int:
+    return Color(clamp_channel(red), clamp_channel(green), clamp_channel(blue))
+
+def limit_white(strip, red: int, green: int, blue: int) -> tuple[int, int, int]:
+    """Dim near-white so that its power draw does not exceed that of brightness 127."""
+    brightness = strip.getBrightness()
+    if min(red, green, blue) < 225 or brightness <= 127:
+        return red, green, blue
+    factor = 127 / brightness
+    return clamp_channel(red * factor), clamp_channel(green * factor), clamp_channel(blue * factor)
+
 def wheel(pos):
     """Generate rainbow colors across 0-255 positions."""
     if pos < 85:
-        return Color(pos * 3, 255 - pos * 3, 0)
+        return clamped_color(pos * 3, 255 - pos * 3, 0)
     elif pos < 170:
         pos -= 85
-        return Color(255 - pos * 3, 0, pos * 3)
+        return clamped_color(255 - pos * 3, 0, pos * 3)
     else:
         pos -= 170
-        return Color(0, pos * 3, 255 - pos * 3)
+        return clamped_color(0, pos * 3, 255 - pos * 3)
 
 def custom_wheel(pos, colors):
     """Generate custom colors across 0-255 positions."""
@@ -39,16 +57,16 @@ def custom_wheel(pos, colors):
     r = color_start[0] + (color_end[0] - color_start[0]) * remainder // color_segment
     g = color_start[1] + (color_end[1] - color_start[1]) * remainder // color_segment
     b = color_start[2] + (color_end[2] - color_start[2]) * remainder // color_segment
-    return Color(r, g, b)
+    return clamped_color(r, g, b)
 
 def fade_wheel(wheel_value):
     """Apply fading effect to the rainbow color."""
     brightness = 0.8  # Adjust the fade factor as needed
     color = wheel(wheel_value)
-    return Color(
-        int(color.r * brightness),
-        int(color.g * brightness),
-        int(color.b * brightness)
+    return clamped_color(
+        color.r * brightness,
+        color.g * brightness,
+        color.b * brightness
     )
         
 class Animation():

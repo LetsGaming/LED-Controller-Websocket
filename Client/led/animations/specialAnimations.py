@@ -1,23 +1,21 @@
 import time
 import random
+from utils.logger import LOGGER
 from utils.utils import *
 
 def fill_color(strip, red, green, blue):
     """Fills all pixels in a specific color"""
     try:
         if validate_rgb_values(red, green, blue):
-            if is_within_range(red, 225, 255) and is_within_range(green, 225, 255) and is_within_range(blue, 225, 255):
-                strip.setBrightness(127)
-                strip.show()
-            color = Color(red, green, blue)
+            color = Color(*limit_white(strip, red, green, blue))
             for i in range(strip.numPixels()):
                 strip.setPixelColor(i, color)
             strip.show()
             return True
         else:
             return False
-    except Exception as e:
-            print(f"Something went wrong: {e}")
+    except Exception:
+            LOGGER.exception("Animation fill_color failed")
             return False
 
 class Blink(Animation):
@@ -45,8 +43,8 @@ class Blink(Animation):
                         break
             else:
                 return False
-        except Exception as e:
-            print(f"Something went wrong: {e}")
+        except Exception:
+            LOGGER.exception("Animation blink failed")
             return False
 
 
@@ -88,8 +86,8 @@ class Fade(Animation):
                     time.sleep(1 / self.fading_speed)
             else:
                 return False
-        except Exception as e:
-            print(f"Something went wrong: {e}")
+        except Exception:
+            LOGGER.exception("Animation fade failed")
             return False
 
 class Sparkle(Animation):
@@ -116,16 +114,16 @@ class Sparkle(Animation):
                     for _ in range(self.sparkle_count):
                         if self.stopAnimation:
                             break
-                        pixel_index = random.randint(0, num_pixels)
+                        pixel_index = random.randrange(num_pixels)
                         brightness = random.uniform(0.5, 1.5)
-                        darkened_color = Color(int(self.red * brightness), int(self.green * brightness), int(self.blue * brightness))
-                        self.strip.setPixelColor(pixel_index, darkened_color)
+                        darkened_color = clamped_color(self.red * brightness, self.green * brightness, self.blue * brightness)
+                        set_pixel(self.strip, pixel_index, darkened_color)
                     self.strip.show()
                     time.sleep(.8)
             else:
                 return False
-        except Exception as e:
-            print(f"Something went wrong: {e}")
+        except Exception:
+            LOGGER.exception("Animation sparkle failed")
             return False
 
 class ScannerEffect(Animation):
@@ -143,6 +141,7 @@ class ScannerEffect(Animation):
         try:
             if validate_rgb_values(self.red, self.green, self.blue):
                 num_pixels = self.strip.numPixels()
+                tail_length = min(self.tail_length, num_pixels - 1)
                 self.animationStarted = True
 
                 while not self.stopAnimation:
@@ -158,13 +157,15 @@ class ScannerEffect(Animation):
                         self.strip.setPixelColor(i, Color(self.red, self.green, self.blue))
 
                         # Set tail colors
-                        for k in range(1, self.tail_length + 1):
+                        for k in range(1, tail_length + 1):
+                            if self.stopAnimation:
+                                break
                             tail_index = (i - k) % num_pixels
-                            tail_brightness = int(255 * (self.tail_length - k) / self.tail_length)
-                            self.strip.setPixelColor(tail_index, Color(
-                                int(self.red * tail_brightness / 255),
-                                int(self.green * tail_brightness / 255),
-                                int(self.blue * tail_brightness / 255)
+                            tail_brightness = int(255 * (tail_length - k) / tail_length)
+                            set_pixel(self.strip, tail_index, clamped_color(
+                                self.red * tail_brightness / 255,
+                                self.green * tail_brightness / 255,
+                                self.blue * tail_brightness / 255
                             ))
 
                         self.strip.show()
@@ -182,13 +183,15 @@ class ScannerEffect(Animation):
                         self.strip.setPixelColor(i, Color(self.red, self.green, self.blue))
 
                         # Set tail colors
-                        for k in range(1, self.tail_length + 1):
+                        for k in range(1, tail_length + 1):
+                            if self.stopAnimation:
+                                break
                             tail_index = (i + k) % num_pixels
-                            tail_brightness = int(255 * (self.tail_length - k) / self.tail_length)
-                            self.strip.setPixelColor(tail_index, Color(
-                                int(self.red * tail_brightness / 255),
-                                int(self.green * tail_brightness / 255),
-                                int(self.blue * tail_brightness / 255)
+                            tail_brightness = int(255 * (tail_length - k) / tail_length)
+                            set_pixel(self.strip, tail_index, clamped_color(
+                                self.red * tail_brightness / 255,
+                                self.green * tail_brightness / 255,
+                                self.blue * tail_brightness / 255
                             ))
 
                         self.strip.show()
@@ -196,8 +199,8 @@ class ScannerEffect(Animation):
             else:
                 print("Couldn't validate colors")
                 return False
-        except Exception as e:
-            print(f"Something went wrong: {e}")
+        except Exception:
+            LOGGER.exception("Animation scanner_effect failed")
             return False
 
 class YoyoTheater(Animation):
@@ -231,35 +234,35 @@ class YoyoTheater(Animation):
                             pixel_index = scan_range - i
 
                         brightness = 255 - int((pixel_index / num_pixels) * (self.tail_length + 1) * 255 / num_pixels)
-                        color = Color(int(self.red * (brightness / 255)), int(self.green * (brightness / 255)), int(self.blue * (brightness / 255)))
+                        color = clamped_color(self.red * (brightness / 255), self.green * (brightness / 255), self.blue * (brightness / 255))
 
                         for j in range(self.tail_length):
                             tail_pixel_index = pixel_index - j - 1
                             if tail_pixel_index >= 0:
                                 tail_brightness = int((self.tail_length - j) * brightness / (self.tail_length + 1))
-                                tail_color = Color(int(self.red * (tail_brightness / 255)), int(self.green * (tail_brightness / 255)), int(self.blue * (tail_brightness / 255)))
-                                self.strip.setPixelColor(tail_pixel_index, tail_color)
+                                tail_color = clamped_color(self.red * (tail_brightness / 255), self.green * (tail_brightness / 255), self.blue * (tail_brightness / 255))
+                                set_pixel(self.strip, tail_pixel_index, tail_color)
 
                         tail_end_index = pixel_index - self.tail_length - 1
                         if tail_end_index >= 0:
                             for j in range(tail_end_index, -1, -1):
                                 tail_brightness = int((j + 1) * brightness / (self.tail_length + 2))
-                                tail_color = Color(int(self.red * (tail_brightness / 255)), int(self.green * (tail_brightness / 255)), int(self.blue * (tail_brightness / 255)))
-                                self.strip.setPixelColor(j, tail_color)
+                                tail_color = clamped_color(self.red * (tail_brightness / 255), self.green * (tail_brightness / 255), self.blue * (tail_brightness / 255))
+                                set_pixel(self.strip, j, tail_color)
 
-                        self.strip.setPixelColor(pixel_index, color)
+                        set_pixel(self.strip, pixel_index, color)
                         self.strip.show()
 
                         time.sleep(self.yoyo_speed / (scan_range * num_pixels))
 
-                    self.strip.setPixelColor(num_pixels - 1, 0)
+                    set_pixel(self.strip, num_pixels - 1, 0)
                     self.strip.show()
 
             else:
                 print("Couldn't Validate Colors")
                 return False
-        except Exception as e:
-            print(f"Something went wrong: {e}")
+        except Exception:
+            LOGGER.exception("Animation yoyo_theater failed")
             return False
 
 class Breathing_Effect(Animation):
@@ -272,49 +275,26 @@ class Breathing_Effect(Animation):
         self.breathing_duration = int(breathing_duration)
 
     def _breathing_effect(self):
-        """Create a breathing effect by gradually changing the brightness of the color."""
+        """Create a breathing effect by gradually scaling the color."""
         try:
             if validate_rgb_values(self.red, self.green, self.blue):
-                color = Color(self.red, self.green, self.blue)
-                brightness_steps = 50
-                brightness_increment = 255 / brightness_steps
+                steps = 50
                 self.animationStarted = True
                 while not self.stopAnimation:
-                    # Increase brightness
-                    for i in range(brightness_steps):
+                    for step in [*range(1, steps + 1), *range(steps - 1, -1, -1)]:
                         if self.stopAnimation:
                             break
-                        if i>1:
-                            brightness = int(brightness_increment * i)
-                        else:
-                            brightness = int(brightness_increment * (i + 1))
-                        self.strip.setBrightness(brightness)
+                        target = limit_white(self.strip, self.red, self.green, self.blue)
+                        color = clamped_color(*(channel * step / steps for channel in target))
+                        for i in range(self.strip.numPixels()):
+                            self.strip.setPixelColor(i, color)
                         self.strip.show()
-                        time.sleep(self.breathing_duration / brightness_steps)
-                        for j in range(self.strip.numPixels()):
-                            if self.stopAnimation:
-                                break
-                            self.strip.setPixelColor(j, color)
-                    # Decrease brightness
-                    for i in range(brightness_steps, -1, -1):
-                        if self.stopAnimation:
-                            break
-                        brightness = int(brightness_increment * i)
-                        self.strip.setBrightness(brightness)
-                        self.strip.show()
-                        time.sleep(self.breathing_duration / brightness_steps)
-                        for j in range(self.strip.numPixels()):
-                            if self.stopAnimation:
-                                break
-                            self.strip.setPixelColor(j, color)
-
-                    if self.stopAnimation:
-                        break
+                        time.sleep(self.breathing_duration / steps)
             else:
                 print("Couldn't Validate Colors")
                 return False
-        except Exception as e:
-            print(f"Something went wrong: {e}")
+        except Exception:
+            LOGGER.exception("Animation breathing_effect failed")
             return False
 
 class Color_Ripple(Animation):
@@ -339,10 +319,10 @@ class Color_Ripple(Animation):
                             break
                         distance = abs(center - i)
                         brightness = int(255 * (1 - distance / num_pixels))
-                        color = Color(
-                            int(self.start_color.r * (1 - brightness / 255)),
-                            int(self.start_color.g * (1 - brightness / 255)),
-                            int(self.start_color.b * (1 - brightness / 255))
+                        color = clamped_color(
+                            self.start_color.r * (1 - brightness / 255),
+                            self.start_color.g * (1 - brightness / 255),
+                            self.start_color.b * (1 - brightness / 255)
                         )
                         self.strip.setPixelColor(i, color)
 
@@ -364,6 +344,6 @@ class Color_Ripple(Animation):
 
             self.strip.show()
 
-        except Exception as e:
-            print(f"Something went wrong: {e}")
+        except Exception:
+            LOGGER.exception("Animation color_ripple failed")
             return False

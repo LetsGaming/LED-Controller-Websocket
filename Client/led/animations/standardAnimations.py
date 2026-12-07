@@ -1,5 +1,6 @@
 import random
 import time
+from utils.logger import LOGGER
 from utils.utils import *
 
 class Rainbow_Cycle(Animation):
@@ -21,8 +22,8 @@ class Rainbow_Cycle(Animation):
                         self.strip.setPixelColor(i, wheel((int(i * 256 / self.strip.numPixels()) + j) & 255))
                     self.strip.show()
                     time.sleep(0.02)
-        except Exception as e:
-            print(f"Something went wrong: {e}")
+        except Exception:
+            LOGGER.exception("Animation rainbow_cycle failed")
             return False
 
 class Rainbow_Comet(Animation):
@@ -45,15 +46,15 @@ class Rainbow_Comet(Animation):
                         if self.stopAnimation:
                             break
                         color = wheel((i + j) & 255)  # Get rainbow color based on pixel position
-                        self.strip.setPixelColor(i - j, color)  # Set pixel color for the tail
+                        set_pixel(self.strip, i - j, color)  # Set pixel color for the tail
                     self.strip.show()
                     time.sleep(comet_speed)
                     for j in range(tail_length + 1):
                         if self.stopAnimation:
                             break
-                        self.strip.setPixelColor(i - j, 0)  # Clear tail pixels
-        except Exception as e:
-            print(f"Something went wrong: {e}")
+                        set_pixel(self.strip, i - j, 0)  # Clear tail pixels
+        except Exception:
+            LOGGER.exception("Animation rainbow_comet failed")
             return False
 
 class Theater_Chase_Rainbow(Animation):
@@ -75,15 +76,15 @@ class Theater_Chase_Rainbow(Animation):
                         for i in range(0, self.strip.numPixels(), 3):
                             if self.stopAnimation:
                                 break
-                            self.strip.setPixelColor(i + q, wheel((i + j) % 255))
+                            set_pixel(self.strip, i + q, wheel((i + j) % 255))
                         self.strip.show()
                         time.sleep(0.05)
                         for i in range(0, self.strip.numPixels(), 3):
                             if self.stopAnimation:
                                 break
-                            self.strip.setPixelColor(i + q, 0)
-        except Exception as e:
-            print(f"Something went wrong: {e}")
+                            set_pixel(self.strip, i + q, 0)
+        except Exception:
+            LOGGER.exception("Animation theater_chase_rainbow failed")
             return False
         
 class Rainbow_Bounce(Animation):
@@ -120,8 +121,8 @@ class Rainbow_Bounce(Animation):
 
             self.strip.show()
 
-        except Exception as e:
-            print(f"Something went wrong: {e}")
+        except Exception:
+            LOGGER.exception("Animation rainbow_bounce failed")
             return False
 
 class Random_Bounce(Animation):
@@ -146,23 +147,23 @@ class Random_Bounce(Animation):
 
                 # Fade out the previous position
                 prev_position = (self.position - self.direction) % num_pixels
-                self.strip.setPixelColor(prev_position, Color(
-                    int(self.color.r * 0.8),
-                    int(self.color.g * 0.8),
-                    int(self.color.b * 0.8)
+                set_pixel(self.strip, prev_position, clamped_color(
+                    self.color.r * 0.8,
+                    self.color.g * 0.8,
+                    self.color.b * 0.8
                 ))
 
                 # Set the current position with the full color
-                self.strip.setPixelColor(self.position, self.color)
+                set_pixel(self.strip, self.position, self.color)
                 self.strip.show()
                 time.sleep(0.05)
 
                 # Fade in the next position
                 next_position = (self.position + self.direction) % num_pixels
-                self.strip.setPixelColor(next_position, Color(
-                    int(self.color.r * 0.8),
-                    int(self.color.g * 0.8),
-                    int(self.color.b * 0.8)
+                set_pixel(self.strip, next_position, clamped_color(
+                    self.color.r * 0.8,
+                    self.color.g * 0.8,
+                    self.color.b * 0.8
                 ))
 
                 self.position += self.direction
@@ -177,6 +178,6 @@ class Random_Bounce(Animation):
 
             self.strip.show()
 
-        except Exception as e:
-            print(f"Something went wrong: {e}")
+        except Exception:
+            LOGGER.exception("Animation random_bounce failed")
             return False
