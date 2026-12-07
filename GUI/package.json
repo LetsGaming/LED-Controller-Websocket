@@ -1,6 +1,6 @@
 {
   "name": "controller_gui",
-  "version": "0.1.1",
+  "version": "2.0.0",
   "private": true,
   "description": "GUI to controll the connected LED-Strips",
   "scripts": {
