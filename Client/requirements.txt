@@ -1,5 +1,5 @@
-rpi_ws281x
-adafruit-circuitpython-neopixel
-adafruit-blinka
-websockets
-pytz
+rpi_ws281x==5.0.0
+adafruit-circuitpython-neopixel==6.4.2
+adafruit-blinka==10.4.0
+websockets==17.4
+pytz==2026.6

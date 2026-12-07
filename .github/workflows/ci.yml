@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      # Client/requirements.txt needs hardware packages, so its runtime imports are listed here.
+      - run: pip install -r Server/requirements.txt websockets pytz requests -r requirements-dev.txt
+      - run: ruff check .
+      - run: pytest Client/tests
+      - run: pytest tests/e2e
+      - if: hashFiles('Server/tests/**/*.py') != ''
+        run: pytest Server/tests
+
+  gui:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: GUI
+    env:
+      CYPRESS_INSTALL_BINARY: '0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - run: cp config_structure.json config.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
