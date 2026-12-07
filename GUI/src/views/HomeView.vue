@@ -1,0 +1,110 @@
+<template>
+  <ion-page>
+    <ion-content>
+      <div class="led-page">
+        <h1 class="led-title">{{ strings.appTitle }}</h1>
+
+        <InlineMessage v-if="serverDown" :text="`${strings.serverDown}. ${strings.checkServer}`" retry @retry="refresh" />
+        <p v-else-if="!loaded" class="led-note">{{ strings.reading }}</p>
+        <div v-else-if="!strips.length">
+          <p class="led-note">{{ strings.noStrips }}</p>
+          <p class="led-note">{{ strings.connectStrip }}</p>
+        </div>
+
+        <template v-if="strips.length">
+          <button type="button" class="led-button all" @click="router.push('/all')">{{ strings.allStrips }}</button>
+          <ul class="strips">
+            <li v-for="strip in strips" :key="strip.id">
+              <StripTile
+                :strip="strip"
+                :freshness="freshness(strip.id)"
+                :updated-at="updatedAt(strip.id)"
+                @open="router.push(`/strip/${encodeURIComponent(strip.id)}`)"
+                @power="(next) => power(strip.id, next)"
+              />
+              <InlineMessage
+                v-if="message(strip.id)"
+                :text="message(strip.id)!"
+                :retry="!serverDown && freshness(strip.id) === 'failed'"
+                @retry="retry(strip.id)"
+              />
+            </li>
+          </ul>
+        </template>
+      </div>
+    </ion-content>
+  </ion-page>
+</template>
+
+<script setup lang="ts">
+import { IonContent, IonPage, useIonRouter } from '@ionic/vue'
+import { reactive, watch } from 'vue'
+import type { ApiError } from '../api/client'
+import InlineMessage from '../components/InlineMessage.vue'
+import StripTile from '../components/StripTile.vue'
+import { useViewPolling } from '../lib/useViewPolling'
+import { useStrips } from '../state/strips'
+import { messageFor, strings } from '../strings'
+
+const { strips, serverDown, loaded, freshness, updatedAt, refresh, refreshOne, setPower } = useStrips()
+const router = useIonRouter()
+const errors = reactive(new Map<string, ApiError>())
+
+useViewPolling(() => {
+  errors.clear()
+  void refresh()
+})
+
+async function power(id: string, on: boolean): Promise<void> {
+  errors.delete(id)
+  const error = await setPower(id, on)
+  if (error) errors.set(id, error)
+}
+
+async function retry(id: string): Promise<void> {
+  errors.delete(id)
+  await refreshOne(id)
+  if (freshness(id) === 'failed') await refresh()
+}
+
+// An unreachable command is old news once the server state changes.
+watch(serverDown, () => {
+  for (const [id, error] of errors) if (error.kind === 'unreachable') errors.delete(id)
+})
+
+// The server-down message already covers an unreachable command and a tile that does not respond.
+function message(id: string): string | null {
+  const error = errors.get(id)
+  if (error && !(serverDown.value && error.kind === 'unreachable')) return messageFor(error)
+  return !serverDown.value && freshness(id) === 'failed' ? strings.checkStrip : null
+}
+</script>
+
+<style scoped>
+.all {
+  justify-content: flex-start;
+  background: var(--led-surface);
+}
+
+.strips {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--led-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--led-space-2);
+}
+
+@media (min-width: 768px) {
+  .strips {
+    grid-template-columns: repeat(auto-fit, minmax(var(--led-tile-min), 1fr));
+  }
+}
+</style>

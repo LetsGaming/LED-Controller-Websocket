@@ -9,11 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from led.catalogue import EFFECTS, CatalogueError
-from led.controller import EFFECT_CLASSES, LEDController, StripOff
+from led.catalogue import EFFECTS, CatalogueError, validate_args
+from led.controller import EFFECT_CLASSES, LEDController
 from led.state_store import load
 from utils.utils import Color
-from websocket.websocket_handler import WebSocketHandlerClient
 
 ROOT = Path(__file__).resolve().parents[2]
 OFF_MESSAGE = "The LED-Strip is turned OFF!"
@@ -22,11 +21,6 @@ OFF_MESSAGE = "The LED-Strip is turned OFF!"
 @pytest.fixture
 def controller(make_controller):
     return make_controller()
-
-
-@pytest.fixture
-def handler(controller):
-    return WebSocketHandlerClient("test", "127.0.0.1", "1", controller)
 
 
 def write(path, data):
@@ -58,7 +52,8 @@ def test_bad_file_is_discarded(content, make_controller, state_path):
 def test_saved_effect_with_bad_arguments_is_dropped(effect, args, make_controller, state_path):
     write(state_path, {"type": "special", "animation_name": effect, "args": args, "brightness": 90})
     state = make_controller().snapshot()
-    assert (state["effect"], state["args"], state["brightness"]) == (None, {}, 90)
+    assert (state["effect"], state["brightness"]) == ("custom_color", 90)
+    assert state["args"] == validate_args("custom_color", None)
     assert load(state_path) == state
 
 
@@ -84,13 +79,83 @@ def test_snapshot_is_a_copy(controller):
     assert controller.snapshot()["args"]["colors"][0][0] == 255
 
 
-def test_off_rejects_commands(controller):
-    with pytest.raises(StripOff, match=OFF_MESSAGE):
-        controller.start_effect("white", None)
-    with pytest.raises(StripOff):
-        controller.set_brightness(10)
-    with pytest.raises(StripOff):
-        controller.get_brightness()
+def test_effect_turns_strip_on(controller):
+    controller.start_effect("custom_color", {"red": 1, "green": 2, "blue": 3})
+    assert controller.snapshot()["on"] is True
+    assert load(controller.state_path)["on"] is True
+    assert set(pixels(controller)) == {Color(1, 2, 3)}
+
+
+def test_brightness_turns_strip_on(controller):
+    controller.start_effect("custom_color", {"red": 1, "green": 2, "blue": 3})
+    controller.set_power(False)
+    controller.set_brightness(10)
+    state = load(controller.state_path)
+    assert (state["on"], state["brightness"], state["effect"]) == (True, 10, "custom_color")
+    assert controller.strip.getBrightness() == 10
+    assert set(pixels(controller)) == {Color(1, 2, 3)}
+
+
+def test_brightness_on_a_fresh_strip_shows_default_colour(controller):
+    controller.set_brightness(10)
+    assert controller.state()["rgb_color"] == [255, 147, 41]
+    assert any(pixels(controller))
+
+
+def test_power_on_without_effect_shows_default_colour(controller):
+    controller.set_power(True)
+    state = controller.state()
+    assert (state["on"], state["rgb_color"], state["effect"]) == (True, [255, 147, 41], None)
+    assert load(controller.state_path)["effect"] == "custom_color"
+    assert any(pixels(controller))
+
+
+def test_power_on_a_lit_strip_without_effect_shows_default_colour(make_controller, state_path):
+    write(state_path, {"version": 2, "on": True, "brightness": 90, "effect": None, "args": {}, "last_event_at": None})
+    controller = make_controller()
+    controller.set_power(True)
+    assert controller.snapshot()["effect"] == "custom_color"
+
+
+@pytest.mark.parametrize("command", [
+    lambda controller: controller.set_power(True),
+    lambda controller: controller.set_brightness(10),
+    lambda controller: controller.start_effect("white", None),
+])
+def test_failed_turn_on_leaves_the_strip_off(controller, monkeypatch, command):
+    def fail(thread):
+        raise RuntimeError("can't start new thread")
+
+    before = controller.snapshot()
+    with monkeypatch.context() as patch:
+        patch.setattr(threading.Thread, "start", fail)
+        with pytest.raises(RuntimeError):
+            command(controller)
+    assert controller.snapshot() == before
+    assert controller.strip.getBrightness() == before["brightness"]
+
+
+@pytest.mark.parametrize("effect,rgb,reported", [
+    ("white", [255, 255, 255], None),
+    ("custom_color", [255, 147, 41], None),
+    ("blink", [255, 147, 41], "blink"),
+    ("fade", [255, 147, 41], "fade"),
+    ("rainbow_cycle", None, "rainbow_cycle"),
+    ("custom_rainbow_cycle", None, "custom_rainbow_cycle"),
+])
+def test_wire_state(controller, effect, rgb, reported):
+    controller.start_effect(effect, None)
+    assert controller.state() == {
+        "on": True,
+        "brightness": 200,
+        "rgb_color": rgb,
+        "effect": reported,
+        "params": validate_args(effect, None),
+    }
+
+
+def test_wire_state_of_a_fresh_strip(controller):
+    assert controller.state() == {"on": False, "brightness": 200, "rgb_color": None, "effect": None, "params": {}}
 
 
 @pytest.mark.parametrize("value", ["100", 1.5, True, None, -1, 256])
@@ -105,6 +170,37 @@ def test_set_brightness_rejects(controller, value):
 def test_set_power_rejects_non_bool(controller, value):
     with pytest.raises(CatalogueError):
         controller.set_power(value)
+
+
+@pytest.mark.parametrize("effect", [None, "nope"])
+def test_restored_on_state_without_a_usable_effect_shows_default_colour(effect, make_controller, state_path):
+    write(state_path, {"version": 2, "on": True, "brightness": 90, "effect": effect, "args": {}, "last_event_at": None})
+    controller = make_controller()
+    state = controller.state()
+    assert (state["on"], state["rgb_color"], state["effect"]) == (True, [255, 147, 41], None)
+    assert set(pixels(controller)) == {Color(255, 147, 41)}
+
+
+@pytest.mark.parametrize("command", [
+    lambda controller: controller.start_effect("white", None),
+    lambda controller: controller.set_brightness(10),
+])
+def test_turning_on_starts_exactly_one_animation(controller, monkeypatch, command):
+    controller.start_effect("rainbow_cycle", None)
+    controller.set_power(False)
+    started = []
+    start = controller._start_animation
+    monkeypatch.setattr(controller, "_start_animation", lambda name, args: (started.append(name), start(name, args)))
+    command(controller)
+    assert len(started) == 1
+
+
+@pytest.mark.parametrize("configured,expected", [(999, 255), (-5, 0)])
+def test_configured_brightness_is_clamped(configured, expected, strip_config, state_path):
+    strip_config["LED_BRIGHTNESS"] = configured
+    controller = LEDController(strip_config, {"disable_provider": True}, state_path)
+    assert controller.get_brightness() == expected
+    assert controller.strip.getBrightness() == expected
 
 
 def test_set_power_twice_succeeds(controller):
@@ -266,8 +362,6 @@ def test_concurrent_power_and_effect_leave_one_thread(controller):
         for _ in range(50):
             try:
                 controller.start_effect("rainbow_cycle", None)
-            except StripOff:
-                pass
             except Exception as error:
                 errors.append(error)
 
@@ -303,50 +397,6 @@ def test_yoyo_theater_stops_quickly_on_a_short_strip(strip_config, make_controll
     controller.set_power(False)
     assert time.monotonic() - started < 1
     assert not thread.is_alive()
-
-
-@pytest.mark.parametrize("command", [
-    "start_static_animation",
-    "start_standard_animation",
-    "start_custom_animation",
-    "start_special_animation",
-])
-def test_dispatch_starts_an_effect(handler, command):
-    handler.dispatch_command("set_online_state", {"value": True})
-    response = handler.dispatch_command(command, {"animation_name": "rainbow_cycle"})
-    assert response == {"status": "success", "message": "request completed", "data": True}
-
-
-@pytest.mark.parametrize("command,data", [
-    ("start_special_animation", {"animation_name": "blink", "args": {"zzz": 1}}),
-    ("start_special_animation", {"args": {}}),
-    ("start_special_animation", {"animation_name": "blink", "zzz": 1}),
-    ("set_brightness", {"brightness": "x"}),
-    ("set_brightness", None),
-    ("set_online_state", {"value": None}),
-    ("set_online_state", [1]),
-    (["set_online_state"], {}),
-    ("nope", {}),
-])
-def test_dispatch_returns_error_instead_of_raising(handler, command, data):
-    handler.dispatch_command("set_online_state", {"value": True})
-    assert handler.dispatch_command(command, data)["status"] == "error"
-
-
-def test_dispatch_off_strip_message(handler):
-    expected = {"status": "error", "message": "Something went wrong", "data": OFF_MESSAGE}
-    assert handler.dispatch_command("set_brightness", {"brightness": 1}) == expected
-    assert handler.dispatch_request("get_brightness") == expected
-    assert handler.dispatch_request("get_online_state")["status"] == "success"
-
-
-@pytest.mark.parametrize("request_name", ["get_brightness", ["get_brightness"]])
-def test_dispatch_request_catches_everything(handler, monkeypatch, request_name):
-    def broken():
-        raise RuntimeError("boom")
-
-    monkeypatch.setattr(handler.led_controller, "get_brightness", broken)
-    assert handler.dispatch_request(request_name)["status"] == "error"
 
 
 def test_fatal_error_exits_with_code_1(tmp_path):

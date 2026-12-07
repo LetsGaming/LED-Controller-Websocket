@@ -1,6 +1,6 @@
 {
   "server": {
     "baseUrl": "http://localhost",
-    "port": -1
+    "port": 5000
   }
 }

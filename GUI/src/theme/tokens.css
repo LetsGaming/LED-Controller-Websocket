@@ -1,0 +1,89 @@
+@import './controls.css';
+
+:root {
+  color-scheme: light dark;
+
+  --led-bg: #f4f5f6;
+  --led-surface: #ffffff;
+  --led-sunk: #e7e9ec;
+  --led-text: #15181b;
+  --led-muted: #545b63;
+  --led-line: #7a828b;
+  --led-fill: #15181b;
+  --led-on-fill: #ffffff;
+  --led-focus: #0b62c4;
+  --led-danger: #b3261e;
+
+  /* Ionic needs these as bare channel triplets. */
+  --led-bg-rgb: 244, 245, 246;
+  --led-text-rgb: 21, 24, 27;
+  --led-fill-rgb: 21, 24, 27;
+  --led-on-fill-rgb: 255, 255, 255;
+  --led-danger-rgb: 179, 38, 30;
+
+  --led-space-1: 4px;
+  --led-space-2: 8px;
+  --led-space-3: 16px;
+  --led-space-4: 24px;
+  --led-space-5: 32px;
+
+  --led-font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --led-font-meta: 0.8125rem;
+  --led-font-body: 1rem;
+  --led-font-name: 1.25rem;
+  --led-font-figure: 1.75rem;
+  --led-weight: 400;
+  --led-weight-strong: 600;
+  --led-line-height: 1.4;
+  --led-measure: 60ch;
+
+  --led-radius-control: 8px;
+  --led-radius-tile: 16px;
+  --led-radius-round: 999px;
+
+  --led-target: 48px;
+  --led-power: 56px;
+  --led-swatch: 48px;
+  /* The dot, plus the gap and the selection ring on both sides. */
+  --led-swatch-ring: calc(var(--led-swatch) + 4 * var(--led-stroke-strong));
+  --led-tile-min: 320px;
+  --led-page: 960px;
+  --led-color-bar: 8px;
+  --led-track: 8px;
+  --led-thumb: 24px;
+  --led-icon: 24px;
+  --led-stroke: 1px;
+  --led-stroke-strong: 2px;
+  --led-disabled-opacity: 0.5;
+
+  --led-press: 120ms;
+  --led-change: 200ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --led-bg: #101214;
+    --led-surface: #1a1d21;
+    --led-sunk: #262a30;
+    --led-text: #f2f4f5;
+    --led-muted: #a7adb4;
+    --led-line: #6b737c;
+    --led-fill: #e8eaec;
+    --led-on-fill: #15181b;
+    --led-focus: #7cb7ff;
+    --led-danger: #ff8a80;
+
+    --led-bg-rgb: 16, 18, 20;
+    --led-text-rgb: 242, 244, 245;
+    --led-fill-rgb: 232, 234, 236;
+    --led-on-fill-rgb: 21, 24, 27;
+    --led-danger-rgb: 255, 138, 128;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --led-press: 0ms;
+    --led-change: 0ms;
+  }
+}

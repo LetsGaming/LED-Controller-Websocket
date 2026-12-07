@@ -1,0 +1,143 @@
+<template>
+  <ion-page>
+    <ion-content>
+      <div ref="root" class="led-page">
+        <div>
+          <PageHeader :title="name" />
+          <p class="led-note state">
+            <span v-for="line in lines" :key="line">{{ line }}</span>
+          </p>
+        </div>
+
+        <InlineMessage v-if="serverDown" :text="`${strings.serverDown}. ${strings.checkServer}`" retry @retry="read" />
+        <InlineMessage v-else-if="status === 'failed'" :text="strings.checkStrip" retry @retry="read" />
+
+        <div v-if="strip || status !== 'failed'" class="led-columns">
+          <div class="led-column">
+            <div class="preview" :class="{ muted: status === 'stale' || status === 'failed' }">
+              <ColorBar :rgb="state?.rgb_color ?? null" />
+              <PowerButton :on="state?.on ?? null" :strip-name="name" @toggle="power" />
+            </div>
+            <InlineMessage v-if="error?.area === 'power'" :text="error.text" />
+            <BrightnessSlider
+              :key="revision"
+              :value="state?.brightness ?? null"
+              :disabled="!state"
+              @commit="brightness"
+            />
+            <InlineMessage v-if="error?.area === 'brightness'" :text="error.text" />
+          </div>
+
+          <fieldset class="led-column led-fieldset" :disabled="!state">
+            <LightPanel
+              :memory-id="id"
+              :rgb="state?.rgb_color ?? null"
+              :effect="state?.effect ?? null"
+              :params="state?.params ?? {}"
+              :disabled="!state"
+              :run="light"
+            >
+              <InlineMessage v-if="error?.area === 'light'" :text="error.text" />
+            </LightPanel>
+          </fieldset>
+        </div>
+      </div>
+    </ion-content>
+  </ion-page>
+</template>
+
+<script setup lang="ts">
+import { IonContent, IonPage } from '@ionic/vue'
+import { computed, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import type { ApiError } from '../api/client'
+import BrightnessSlider from '../components/BrightnessSlider.vue'
+import ColorBar from '../components/ColorBar.vue'
+import InlineMessage from '../components/InlineMessage.vue'
+import LightPanel from '../components/LightPanel.vue'
+import PageHeader from '../components/PageHeader.vue'
+import PowerButton from '../components/PowerButton.vue'
+import { useRemount } from '../lib/useRemount'
+import { useStateLines } from '../lib/useStateLines'
+import { useViewPolling } from '../lib/useViewPolling'
+import { useStrips } from '../state/strips'
+import { messageFor, strings } from '../strings'
+import type { Strip } from '../types'
+
+type Area = 'power' | 'brightness' | 'light'
+
+const store = useStrips()
+const { serverDown } = store
+// Read once: the route changes while Ionic still holds this page.
+const id = String(useRoute().params.id)
+
+// The list drops a strip that disconnects; this screen keeps what it last showed.
+const strip = computed<Strip | undefined>((last) => store.strips.value.find((item) => item.id === id) ?? last)
+const name = computed(() => strip.value?.name ?? strings.unknownStrip)
+const status = computed(() => store.freshness(id))
+const { hasValue, lines } = useStateLines(() => ({
+  freshness: status.value,
+  updatedAt: store.updatedAt(id),
+  on: strip.value?.state.on,
+  effect: strip.value?.state.effect,
+}))
+const state = computed(() => (hasValue.value ? strip.value!.state : null))
+
+const error = ref<{ area: Area; text: string } | null>(null)
+const { revision, root, remount } = useRemount()
+
+async function read(): Promise<void> {
+  await store.refreshOne(id)
+  // A single read cannot tell a missing strip from a missing server; the list can.
+  if (serverDown.value || store.freshness(id) === 'failed') await store.refresh()
+}
+
+useViewPolling(() => {
+  error.value = null
+  void read()
+})
+
+const latest: Record<Area, number> = { power: 0, brightness: 0, light: 0 }
+
+// A failure counts as success when a newer command of the same area exists, so it changes nothing.
+async function command(area: Area, send: () => Promise<ApiError | null>): Promise<boolean> {
+  const current = ++latest[area]
+  error.value = null
+  const failure = await send()
+  if (current !== latest[area]) return true
+  if (failure) error.value = { area, text: messageFor(failure) }
+  return !failure
+}
+
+const power = (on: boolean) => command('power', () => store.setPower(id, on))
+const brightness = async (value: number) => {
+  if (!(await command('brightness', () => store.setBrightness(id, value)))) await remount()
+}
+const light = (effect: string, params: Record<string, unknown>) =>
+  command('light', () => store.startEffect(id, effect, params))
+</script>
+
+<style scoped>
+.state {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--led-space-3);
+  overflow-wrap: anywhere;
+}
+
+.preview {
+  display: flex;
+  align-items: center;
+  gap: var(--led-space-3);
+}
+
+.preview :deep(.color-bar) {
+  flex: 1;
+  height: var(--led-power);
+  border-radius: var(--led-radius-tile);
+}
+
+.muted :deep(.fill) {
+  opacity: var(--led-disabled-opacity);
+}
+</style>

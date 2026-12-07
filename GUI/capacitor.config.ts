@@ -1,8 +1,8 @@
 import { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'io.ionic.starter',
-  appName: 'controller_gui',
+  appId: 'io.github.letsgaming.ledcontroller',
+  appName: 'LED Controller',
   webDir: 'dist',
   server: {
     androidScheme: 'https'

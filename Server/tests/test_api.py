@@ -1,0 +1,342 @@
+import json
+import logging
+import socket
+from dataclasses import asdict
+
+import pytest
+
+import app as server_app
+from api.catalogue import EFFECTS
+from service.strip_service import StripService
+from utils import utils
+from websocket.strip_hub import StripError, StripTimeout, UnknownStrip
+
+ORIGIN = "http://gui.local"
+STATE = {"on": True, "brightness": 128, "rgb_color": None, "effect": None, "params": {}}
+
+
+class FakeHub:
+    def __init__(self):
+        self.ids = ["a", "b"]
+        self.sent = []
+        self.failure = None
+
+    def strips(self):
+        return [self._strip(strip_id) for strip_id in self.ids]
+
+    def get(self, strip_id):
+        return self._strip(strip_id) if strip_id in self.ids else None
+
+    def send(self, strip_id, command, args):
+        if strip_id not in self.ids:
+            raise UnknownStrip(strip_id)
+        self.sent.append((strip_id, command, args))
+        if self.failure:
+            raise self.failure
+        return self._strip(strip_id)
+
+    def _strip(self, strip_id):
+        return {"id": strip_id, "name": f"Strip {strip_id}", "state": dict(STATE)}
+
+
+@pytest.fixture
+def hub():
+    return FakeHub()
+
+
+@pytest.fixture
+def client(hub):
+    return server_app.create_app(StripService(hub), [ORIGIN]).test_client()
+
+
+def strip(strip_id):
+    return {"id": strip_id, "name": f"Strip {strip_id}", "state": STATE}
+
+
+def assert_error(response, status, code):
+    assert response.status_code == status
+    assert response.is_json
+    assert list(response.json) == ["error"]
+    assert response.json["error"]["code"] == code
+    assert response.json["error"]["message"]
+
+
+def assert_all_ok(response):
+    assert response.status_code == 200
+    assert response.json == {
+        "results": [{"id": i, "name": f"Strip {i}", "ok": True, "error": None} for i in "ab"]
+    }
+
+
+def test_list_strips(client):
+    response = client.get("/led/strips")
+    assert (response.status_code, response.json) == (200, {"data": [strip("a"), strip("b")]})
+
+
+def test_list_without_strips_is_200(client, hub):
+    hub.ids = []
+    response = client.get("/led/strips")
+    assert (response.status_code, response.json) == (200, {"data": []})
+
+
+def test_get_strip(client):
+    response = client.get("/led/strips/a")
+    assert (response.status_code, response.json) == (200, {"data": strip("a")})
+
+
+@pytest.mark.parametrize("path, body, command, args", [
+    ("power", {"on": False}, "set_power", {"on": False}),
+    ("brightness", {"brightness": 0}, "set_brightness", {"brightness": 0}),
+    ("effect", {"effect": "white"}, "start_effect", {"effect": "white", "params": {}}),
+    ("effect", {"effect": "blink", "params": {"red": 1}}, "start_effect",
+     {"effect": "blink", "params": {"red": 1, "green": 147, "blue": 41, "blinking_speed": 2}}),
+])
+def test_strip_commands(client, hub, path, body, command, args):
+    response = client.post(f"/led/strips/a/{path}", json=body)
+
+    assert (response.status_code, response.json) == (200, {"data": strip("a")})
+    assert hub.sent == [("a", command, args)]
+
+
+def test_effects(client):
+    response = client.get("/led/effects")
+
+    assert response.status_code == 200
+    assert response.json == {"data": json.loads(json.dumps([asdict(effect) for effect in EFFECTS.values()]))}
+
+
+@pytest.mark.parametrize("path, body, command, args", [
+    ("set_online_state", {"online": False}, "set_power", {"on": False}),
+    ("set_brightness", {"brightness": 7}, "set_brightness", {"brightness": 7}),
+    ("white", {}, "start_effect", {"effect": "white", "params": {}}),
+])
+def test_all_commands(client, hub, path, body, command, args):
+    assert_all_ok(client.post(f"/led/all/{path}", json=body))
+    assert sorted(hub.sent) == [("a", command, args), ("b", command, args)]
+
+
+def test_all_reports_failures_with_200(client, hub):
+    hub.failure = StripTimeout("No reply")
+
+    response = client.post("/led/all/white", json={})
+
+    assert response.status_code == 200
+    assert [result["error"]["code"] for result in response.json["results"]] == ["strip_timeout"] * 2
+
+
+@pytest.mark.parametrize("path", ["set_online_state", "set_brightness", "white"])
+def test_get_on_all_is_405_json(client, hub, path):
+    response = client.get(f"/led/all/{path}")
+
+    assert_error(response, 405, "method_not_allowed")
+    assert "POST" in response.headers["Allow"]
+    assert hub.sent == []
+
+
+@pytest.mark.parametrize("content_type", [None, "text/plain", "application/x-www-form-urlencoded"])
+@pytest.mark.parametrize("path", [
+    "/led/strips/a/power", "/led/strips/a/brightness", "/led/strips/a/effect",
+    "/led/all/set_online_state", "/led/all/set_brightness", "/led/all/white",
+])
+def test_post_without_json_content_type_is_400(client, hub, path, content_type):
+    body = '{"on": true, "online": true, "brightness": 1, "effect": "white"}' if path != "/led/all/white" else "{}"
+
+    assert_error(client.post(path, data=body, content_type=content_type), 400, "invalid_body")
+    assert hub.sent == []
+
+
+@pytest.mark.parametrize("body", ["[1]", "null", '"x"', "{", "", "[" * 60_000])
+@pytest.mark.parametrize("path", ["/led/strips/a/power", "/led/all/white"])
+def test_post_with_json_array_is_400(client, hub, path, body):
+    assert_error(client.post(path, data=body, content_type="application/json"), 400, "invalid_body")
+    assert hub.sent == []
+
+
+@pytest.mark.parametrize("path, body", [
+    ("/led/strips/a/power", {}),
+    ("/led/strips/a/brightness", {"brightness": 256}),
+    ("/led/strips/a/effect", {}),
+    ("/led/strips/a/effect", {"effect": "blink", "params": []}),
+    ("/led/all/set_online_state", {"on": True}),
+    ("/led/all/set_brightness", {"brightness": "1"}),
+    ("/led/all/blink", {"blinking_speed": 0}),
+])
+def test_invalid_args_are_400_and_nothing_is_sent(client, hub, path, body):
+    assert_error(client.post(path, json=body), 400, "invalid_args")
+    assert hub.sent == []
+
+
+def test_all_unknown_name_is_400(client, hub):
+    assert_error(client.post("/led/all/nope", json={}), 400, "invalid_args")
+    assert hub.sent == []
+
+
+def test_unknown_strip_is_404_json(client, caplog):
+    assert_error(client.get("/led/strips/x"), 404, "unknown_strip")
+    assert_error(client.post("/led/strips/x/power", json={"on": True}), 404, "unknown_strip")
+    assert [record.levelno for record in caplog.records] == [logging.WARNING] * 2
+
+
+def test_unknown_url_is_404_json(client, caplog):
+    assert_error(client.get("/nope"), 404, "not_found")
+    assert [record.levelno for record in caplog.records] == [logging.WARNING]
+
+
+@pytest.mark.parametrize("failure, status, code", [
+    (StripTimeout("No reply"), 504, "strip_timeout"),
+    (StripError("hardware", "LED write failed"), 502, "strip_error"),
+])
+def test_timeout_is_504(client, hub, caplog, failure, status, code):
+    hub.failure = failure
+
+    assert_error(client.post("/led/strips/a/power", json={"on": True}), status, code)
+    assert [record.levelno for record in caplog.records] == [logging.WARNING]
+
+
+def test_unhandled_error_is_json_500_and_logged(client, hub, caplog):
+    hub.failure = RuntimeError("secret detail")
+
+    response = client.post("/led/strips/a/power", json={"on": True})
+
+    assert_error(response, 500, "internal")
+    assert "secret detail" not in response.text
+    [record] = caplog.records
+    assert record.exc_info[1] is hub.failure
+
+
+def test_cors_allows_only_configured_origins(client):
+    allowed = client.get("/led/strips", headers={"Origin": ORIGIN})
+    denied = client.get("/led/strips", headers={"Origin": "http://evil.example"})
+
+    assert allowed.headers["Access-Control-Allow-Origin"] == ORIGIN
+    assert "Access-Control-Allow-Origin" not in denied.headers
+
+
+def test_cors_with_no_origins_allows_none(hub):
+    client = server_app.create_app(StripService(hub), []).test_client()
+
+    response = client.get("/led/strips", headers={"Origin": ORIGIN})
+
+    assert "Access-Control-Allow-Origin" not in response.headers
+
+
+def test_favicon(client):
+    with client.get("/favicon.ico") as response:
+        assert response.status_code == 200
+
+
+class Recorder:
+    def __init__(self, monkeypatch, tmp_path, config):
+        self.calls = []
+        if config is not None:
+            (tmp_path / "config.json").write_bytes(config)
+        monkeypatch.setattr(utils, "ROOT_DIR", str(tmp_path))
+        monkeypatch.setattr(utils, "_config", None)
+        monkeypatch.setattr(server_app.StripHub, "start", lambda hub, port: self.calls.append(("hub", port)))
+        monkeypatch.setattr(server_app.StripHub, "stop", lambda hub: self.calls.append(("stop",)))
+        monkeypatch.setattr(
+            server_app.Flask, "run", lambda app, host, port: self.calls.append(("api", port))
+        )
+
+
+@pytest.mark.parametrize("config", [
+    None,
+    b"{",
+    b"[]",
+    b"\xff\xfe\x00",
+    b'{"api": [], "websocket": 1}',
+    b'{"api": {"port": "x", "allowed_origins": "*"}, "websocket": {"port": 70000}}',
+    b'{"api": {"port": null, "allowed_origins": [1]}, "websocket": {"port": true}}',
+])
+def test_main_uses_defaults_for_a_missing_or_broken_config(monkeypatch, tmp_path, config):
+    recorder = Recorder(monkeypatch, tmp_path, config)
+
+    server_app.main()
+
+    assert recorder.calls == [("hub", 8888), ("api", 5000), ("stop",)]
+
+
+def test_main_uses_the_configured_ports(monkeypatch, tmp_path):
+    config = b'\xef\xbb\xbf{"api": {"port": "5001"}, "websocket": {"port": 8889}}'
+    recorder = Recorder(monkeypatch, tmp_path, config)
+
+    server_app.main()
+
+    assert recorder.calls == [("hub", 8889), ("api", 5001), ("stop",)]
+
+
+def test_main_exits_if_the_websocket_port_is_busy(monkeypatch, tmp_path, caplog):
+    with socket.socket() as busy:
+        busy.bind(("0.0.0.0", 0))
+        busy.listen()
+        monkeypatch.setattr(utils, "_config", {"websocket": {"port": busy.getsockname()[1]}})
+        monkeypatch.setattr(server_app.Flask, "run", lambda *args, **kwargs: pytest.fail("API started"))
+
+        with pytest.raises(SystemExit) as exit_info:
+            server_app.main()
+
+    assert exit_info.value.code == 1
+    assert any(record.levelno == logging.ERROR for record in caplog.records)
+
+
+@pytest.mark.parametrize("path, body, field", [
+    ("/led/all/set_online_state", {"online": "yes"}, "online"),
+    ("/led/strips/a/power", {"on": "yes"}, "on"),
+])
+def test_bad_power_value_names_the_field(client, path, body, field):
+    response = client.post(path, json=body)
+
+    assert response.json["error"]["message"] == f"{field} must be a boolean"
+
+
+@pytest.mark.parametrize("method, path, body", [
+    ("GET", "/led/strips/x%0Aforged", None),
+    ("POST", "/led/strips/x%0Aforged/power", {"on": True}),
+])
+def test_strip_id_cannot_add_a_log_line(client, caplog, method, path, body):
+    response = client.open(path, method=method, json=body)
+
+    assert response.json["error"]["message"] == r"Unknown strip: 'x\nforged'"
+    [record] = caplog.records
+    assert "\n" not in record.getMessage()
+
+
+def test_invalid_origin_pattern_is_dropped(monkeypatch, tmp_path, caplog):
+    config = json.dumps({"api": {"allowed_origins": ["http://[bad", ORIGIN]}}).encode()
+    Recorder(monkeypatch, tmp_path, config)
+    apps = []
+    monkeypatch.setattr(server_app.Flask, "run", lambda app, host, port: apps.append(app))
+
+    server_app.main()
+
+    response = apps[0].test_client().get("/led/strips", headers={"Origin": ORIGIN})
+    assert response.headers["Access-Control-Allow-Origin"] == ORIGIN
+    assert any(r.levelno == logging.WARNING and "http://[bad" in r.getMessage() for r in caplog.records)
+
+
+def test_wildcard_origin_allows_every_origin(hub):
+    origins = server_app._allowed_origins({"allowed_origins": ["*"]})
+    client = server_app.create_app(StripService(hub), origins).test_client()
+
+    response = client.get("/led/strips", headers={"Origin": "http://any.example"})
+
+    assert "Access-Control-Allow-Origin" in response.headers
+
+
+def test_oversized_body_is_a_json_error(client, hub):
+    body = json.dumps({"on": True, "padding": "x" * 64 * 1024})
+
+    response = client.post("/led/strips/a/power", data=body, content_type="application/json")
+
+    assert_error(response, 413, "invalid_body")
+    assert hub.sent == []
+
+
+def test_preflight_from_an_unlisted_origin_is_not_allowed(client):
+    def preflight(origin):
+        headers = {"Origin": origin, "Access-Control-Request-Method": "POST",
+                   "Access-Control-Request-Headers": "content-type"}
+        return client.options("/led/all/set_brightness", headers=headers)
+
+    assert preflight(ORIGIN).headers["Access-Control-Allow-Origin"] == ORIGIN
+    assert "Access-Control-Allow-Origin" not in preflight("http://evil.example").headers

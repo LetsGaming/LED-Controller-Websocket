@@ -1,30 +1,22 @@
-import json
-import urllib.error
-import urllib.request
+def test_commands_over_http_and_state_survives_a_client_restart(stack):
+    [strip] = stack.request("GET", "/led/strips")["data"]
+    assert strip["name"] == "e2e"
+    path = f"/led/strips/{strip['id']}"
 
-# A system proxy must not capture loopback requests.
-OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    state = stack.request("POST", f"{path}/power", {"on": False})["data"]["state"]
+    assert state["on"] is False
 
+    state = stack.request("POST", f"{path}/brightness", {"brightness": 100})["data"]["state"]
+    assert state["brightness"] == 100
 
-def get(url):
-    with OPENER.open(url, timeout=20) as response:
-        return json.loads(response.read())
+    state = stack.request("POST", f"{path}/effect", {"effect": "blink", "params": {"red": 1}})["data"]["state"]
+    assert (state["on"], state["effect"], state["params"]["red"]) == (True, "blink", 1)
 
+    [result] = stack.request("POST", "/led/all/set_brightness", {"brightness": 42})["results"]
+    assert result == {"id": strip["id"], "name": "e2e", "ok": True, "error": None}
+    before = stack.request("GET", path)["data"]
+    assert before["state"]["brightness"] == 42
 
-def post(url, body):
-    request = urllib.request.Request(
-        url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}
-    )
-    try:
-        with OPENER.open(request, timeout=20) as response:
-            return response.status, json.loads(response.read())
-    except urllib.error.HTTPError as error:
-        return error.code, error.read().decode()
+    stack.restart_client()
 
-
-def test_set_brightness_round_trip(stack):
-    strips = get(f"{stack.url}/led/connected_controller")["data"]
-    sid = strips[0]["id"]
-    assert post(f"{stack.url}/led/set_online_state/{sid}", {"online": True})[0] == 200
-    assert post(f"{stack.url}/led/set_brightness/{sid}", {"brightness": 100})[0] == 200
-    assert get(f"{stack.url}/led/get_brightness/{sid}")["message"]["data"] == 100
+    assert stack.request("GET", path)["data"] == before

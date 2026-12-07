@@ -3,12 +3,12 @@
     "allowed_origins": [
       "http://your.ip.address",
       "http://localhost",
+      "http://localhost:5173",
       "https://yourfrontenddomain.com"
     ],
     "port": 5000
   },
   "websocket": {
-    "port": 8888,
-    "allow_duplicate_names": false
+    "port": 8888
   }
 }

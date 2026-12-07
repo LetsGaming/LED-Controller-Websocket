@@ -17,10 +17,13 @@ def load_config():
     config_path = os.path.join(ROOT_DIR, "config.json")
 
     try:
-        with open(config_path, "r") as config_file:
-            _config = json.load(config_file)
-            return _config
-    except (FileNotFoundError, json.JSONDecodeError) as e:
+        # utf-8-sig, because Windows editors can add a byte order mark.
+        with open(config_path, "r", encoding="utf-8-sig") as config_file:
+            config = json.load(config_file)
+        if not isinstance(config, dict):
+            raise ValueError("the top level must be an object")
+    except (OSError, ValueError, RecursionError) as e:
         LOGGER.warning(f"Could not load config.json: {e}")
-        _config = {}
-        return _config
+        config = {}
+    _config = config
+    return _config

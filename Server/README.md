@@ -1,38 +1,39 @@
+# Server
 
-# Server Component - Flask API and WebSocket Server
+A Flask HTTP API for the GUI, and a WebSocket hub that the Raspberry Pi clients connect to.
 
-### This part of the repository focuses on the implementation of a Flask API and a WebSocket server, designed to facilitate communication between a Raspberry Pi-based client, controlling the LED-Strip, and an Ionic Vue-based GUI.
+Requires Python 3.11 or newer. Setup is in the [root README](../README.md). Read its security section first: the server has no authentication.
 
-Before getting started, ensure that you have the following dependencies installed:
-* Python 3.6 or higher
-  
-## Installation
-Clone this repository to your local machine:
+## Run
 
-```bash 
-git clone https://github.com/LetsGaming/LED-Controller-Websocket.git
-cd LED-Controller-Websocket/Server
-```
-Install the required dependencies:
+From the repository root, with the venv active:
+
 ```bash
-pip install -r requirements.txt
+pip install -r Server/requirements.txt
+cd Server
+python app.py
 ```
 
 ## Configuration
-Review and update the configuration settings in the config_structure.jsoo file to match your specific setup. safe your config setup as 'config.json' in the same path<br>
-The API is, by default, running on all possible interfaces on port 5000 <br>
-The Websocket Server also runs on all possible interfaces on port 8080
 
-## Usage
-Run the Flask API and WebSocket server:
-```bash
-python app.py
-```
-The server should now be running, ready to accept connections from both the Raspberry Pi client and the Ionic Vue-based GUI.
+Copy `config_structure.json` to `config.json` in this folder. The server reads it at startup.
 
-## API Endpoints
-The Flask API provides the following endpoints:
-TBD
+| Key | Default | Meaning |
+|---|---|---|
+| `api.port` | `5000` | HTTP API port, all interfaces |
+| `api.allowed_origins` | `[]` | browser origins that may call the API, for example `http://localhost:5173`. An entry with regular expression characters is read as a pattern |
+| `websocket.port` | `8888` | strip hub port, all interfaces |
 
-## WebSocket Server
-The WebSocket server is integrated into the Flask app and is used for real-time communication between the server and the Raspberry Pi client. WebSocket commands are defined in the commands.py file.
+Without `config.json`, or with an invalid value, the server logs a warning and uses the default. With the default `allowed_origins`, a browser GUI on another origin cannot call the API.
+
+## API
+
+See [docs/api.md](../docs/api.md).
+
+## Strips
+
+Each client connects to the hub and reports its ID, name and state. The list holds connected strips only. A client that vanishes without closing leaves the list after the WebSocket keepalive fails (about 40 seconds). A second connection with the same ID replaces the first.
+
+## Logs
+
+`logs/info.log` and `logs/error.log` in this folder (10 MB each, 5 backups), and the console.

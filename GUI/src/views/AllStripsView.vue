@@ -1,0 +1,113 @@
+<template>
+  <ion-page>
+    <ion-content>
+      <div ref="root" class="led-page">
+        <PageHeader :title="strings.allStrips" />
+
+        <div class="led-columns">
+          <div class="led-column">
+            <div class="power">
+              <button type="button" class="led-button" @click="power(true)">{{ strings.allOn }}</button>
+              <button type="button" class="led-button" @click="power(false)">{{ strings.allOff }}</button>
+            </div>
+            <template v-if="errors.power">
+              <InlineMessage v-for="(text, index) in errors.power" :key="index" :text="text" />
+            </template>
+            <BrightnessSlider :key="revision" :value="sentBrightness" @commit="brightness" />
+            <template v-if="errors.brightness">
+              <InlineMessage v-for="(text, index) in errors.brightness" :key="index" :text="text" />
+            </template>
+          </div>
+
+          <div class="led-column">
+            <LightPanel memory-id="all" :rgb="sent.rgb" :effect="sent.effect" :params="sent.params" :run="light">
+              <template v-if="errors.light">
+                <InlineMessage v-for="(text, index) in errors.light" :key="index" :text="text" />
+              </template>
+            </LightPanel>
+          </div>
+        </div>
+      </div>
+    </ion-content>
+  </ion-page>
+</template>
+
+<script setup lang="ts">
+import { IonContent, IonPage } from '@ionic/vue'
+import { reactive, ref } from 'vue'
+import { ApiError } from '../api/client'
+import * as api from '../api/strips'
+import BrightnessSlider from '../components/BrightnessSlider.vue'
+import InlineMessage from '../components/InlineMessage.vue'
+import LightPanel from '../components/LightPanel.vue'
+import PageHeader from '../components/PageHeader.vue'
+import { slotColor } from '../lib/effectColors'
+import { useRemount } from '../lib/useRemount'
+import { messageFor, strings } from '../strings'
+import type { Rgb, StripResult } from '../types'
+
+type Area = 'power' | 'brightness' | 'light'
+
+const errors = reactive<Partial<Record<Area, string[]>>>({})
+const { revision, root, remount } = useRemount()
+// No state is read for all strips: these hold what was last sent.
+const sentBrightness = ref<number | null>(null)
+const sent = ref<{ rgb: Rgb | null; effect: string | null; params: Record<string, unknown> }>({
+  rgb: null,
+  effect: null,
+  params: {},
+})
+const latest: Record<Area, number> = { power: 0, brightness: 0, light: 0 }
+
+// `superseded` says that a newer command of the same area exists, so this answer changes nothing.
+async function command(area: Area, send: () => Promise<StripResult[]>) {
+  const current = ++latest[area]
+  delete errors[area]
+  let texts: string[]
+  let accepted = false
+  try {
+    const results = await send()
+    accepted = results.some(({ ok }) => ok)
+    texts = results.length
+      ? results
+          .filter(({ ok }) => !ok)
+          .map((result) => strings.stripFailed(result.name, messageFor(new ApiError('http', result.error?.code))))
+      : [strings.noStrips]
+  } catch (failure) {
+    if (!(failure instanceof ApiError)) throw failure
+    texts = [messageFor(failure)]
+  }
+  const superseded = current !== latest[area]
+  if (!superseded && texts.length) errors[area] = texts
+  return { accepted, superseded }
+}
+
+const power = (on: boolean) => command('power', () => api.allPower(on))
+
+async function brightness(value: number): Promise<void> {
+  const { accepted, superseded } = await command('brightness', () => api.allBrightness(value))
+  if (superseded) return
+  if (accepted) sentBrightness.value = value
+  else await remount()
+}
+
+async function light(effect: string, params: Record<string, unknown>): Promise<boolean> {
+  const { accepted, superseded } = await command('light', () => api.allEffect(effect, params))
+  if (superseded) return true
+  if (accepted) {
+    sent.value =
+      effect === 'custom_color'
+        ? { rgb: slotColor(params, ''), effect: null, params: {} }
+        : { rgb: null, effect, params }
+  }
+  return accepted
+}
+</script>
+
+<style scoped>
+.power {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--led-space-2);
+}
+</style>

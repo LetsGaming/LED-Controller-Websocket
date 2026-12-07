@@ -1,0 +1,29 @@
+:root {
+  --ion-font-family: var(--led-font);
+
+  --ion-background-color: var(--led-bg);
+  --ion-background-color-rgb: var(--led-bg-rgb);
+  --ion-text-color: var(--led-text);
+  --ion-text-color-rgb: var(--led-text-rgb);
+  --ion-border-color: var(--led-line);
+
+  --ion-toolbar-background: var(--led-bg);
+  --ion-toolbar-color: var(--led-text);
+  --ion-toolbar-border-color: var(--led-bg);
+  --ion-item-background: var(--led-surface);
+  --ion-card-background: var(--led-surface);
+  --ion-overlay-background-color: var(--led-surface);
+
+  --ion-color-primary: var(--led-fill);
+  --ion-color-primary-rgb: var(--led-fill-rgb);
+  --ion-color-primary-contrast: var(--led-on-fill);
+  --ion-color-primary-contrast-rgb: var(--led-on-fill-rgb);
+  --ion-color-primary-shade: var(--led-fill);
+  --ion-color-primary-tint: var(--led-fill);
+
+  --ion-color-danger: var(--led-danger);
+  --ion-color-danger-rgb: var(--led-danger-rgb);
+  --ion-color-danger-contrast: var(--led-surface);
+  --ion-color-danger-shade: var(--led-danger);
+  --ion-color-danger-tint: var(--led-danger);
+}

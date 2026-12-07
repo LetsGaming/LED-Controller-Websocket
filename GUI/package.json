@@ -5,8 +5,7 @@
   "description": "GUI to controll the connected LED-Strips",
   "scripts": {
     "build": "vue-tsc && vite build",
-    "test:unit": "vitest",
-    "test:e2e": "cypress run",
+    "test:unit": "vitest run",
     "lint": "eslint .",
     "dev": "vite",
     "preview": "vite preview"
@@ -27,10 +26,8 @@
     "@capacitor/cli": "7.4.4",
     "@vitejs/plugin-legacy": "^7.2.1",
     "@vitejs/plugin-vue": "^6.0.2",
-    "@vue/cli-plugin-pwa": "~5.0.9",
     "@vue/eslint-config-typescript": "^14.6.0",
     "@vue/test-utils": "^2.4.6",
-    "cypress": "^15.7.0",
     "eslint": "^9.39.1",
     "eslint-plugin-vue": "^10.6.2",
     "jsdom": "^27.2.0",
