@@ -1,10 +1,7 @@
 {
   "api": {
     "allowed_origins": [
-      "http://your.ip.address",
-      "http://localhost",
-      "http://localhost:5173",
-      "https://yourfrontenddomain.com"
+      "http://localhost:5173"
     ],
     "port": 5000
   },

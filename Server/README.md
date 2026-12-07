@@ -2,11 +2,19 @@
 
 A Flask HTTP API for the GUI, and a WebSocket hub that the Raspberry Pi clients connect to.
 
-Requires Python 3.11 or newer. Setup is in the [root README](../README.md). Read its security section first: the server has no authentication.
+Requires Python 3.11 or newer. Installation is in the [root README](../README.md#install). Read its security section first: the server has no authentication.
 
 ## Run
 
-From the repository root, with the venv active:
+A release install runs as the systemd service `led-server` and serves the GUI at `http://<server>:<port>`. The port is `api.port`. Its settings are in `/opt/led-controller/server/config.json`. Restart after a change:
+
+```bash
+sudo systemctl restart led-server
+```
+
+## Development
+
+From the repository root of a clone, with the venv active:
 
 ```bash
 pip install -r Server/requirements.txt
@@ -14,9 +22,11 @@ cd Server
 python app.py
 ```
 
+A clone has no built GUI in `Server/web`, so start the GUI separately ([root README](../README.md#gui)).
+
 ## Configuration
 
-Copy `config_structure.json` to `config.json` in this folder. The server reads it at startup.
+The installer creates `config.json` from `config_structure.json`. In a clone, copy it yourself in this folder. The server reads it at startup.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -24,7 +34,7 @@ Copy `config_structure.json` to `config.json` in this folder. The server reads i
 | `api.allowed_origins` | `[]` | browser origins that may call the API, for example `http://localhost:5173`. An entry with regular expression characters is read as a pattern |
 | `websocket.port` | `8888` | strip hub port, all interfaces |
 
-Without `config.json`, or with an invalid value, the server logs a warning and uses the default. With the default `allowed_origins`, a browser GUI on another origin cannot call the API.
+Without `config.json`, or with an invalid value, the server logs a warning and uses the default. With the default `allowed_origins`, a browser GUI on another origin cannot call the API. The GUI that the server serves needs no entry.
 
 ## API
 
@@ -36,4 +46,4 @@ Each client connects to the hub and reports its ID, name and state. The list hol
 
 ## Logs
 
-`logs/info.log` and `logs/error.log` in this folder (10 MB each, 5 backups), and the console.
+`logs/info.log` and `logs/error.log` in the server folder (10 MB each, 5 backups), and the console.

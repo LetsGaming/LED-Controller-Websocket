@@ -2,7 +2,10 @@ name: CI
 
 on:
   push:
+    # Tags run these jobs through release.yml.
+    branches: ['**']
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -38,3 +41,76 @@ jobs:
       - run: npm run lint
       - run: npm run test:unit
       - run: npm run build
+
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - run: shellcheck deploy/*.sh
+      - run: bash deploy/test-build.sh
+        timeout-minutes: 10
+      - run: bash deploy/test-install.sh
+        timeout-minutes: 10
+
+      - name: Build two releases
+        run: |
+          releases=$RUNNER_TEMP/releases
+          for version in v0.0.0-ci.1 v0.0.0-ci.2; do
+            bash deploy/build-release.sh "$version" "$releases/download/$version"
+          done
+          mkdir -p "$releases/latest"
+          cp -r "$releases/download/v0.0.0-ci.1" "$releases/latest/download"
+
+      - name: Install, update and roll back the server
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          releases=$RUNNER_TEMP/releases
+          base=LED_RELEASE_BASE=file://$releases
+
+          check() {
+            systemctl is-active led-server
+            [[ $(cat /opt/led-controller/server/VERSION) == "$1" ]]
+            curl -fsS --retry 30 --retry-delay 1 --retry-connrefused -o index.html http://localhost:5000/
+            grep -q 'id="app"' index.html
+            curl -fsS http://localhost:5000/led/strips | grep -q '"data"'
+          }
+
+          sudo env "$base" bash "$releases/latest/download/install.sh" server
+          systemctl is-enabled led-server
+          sudo systemctl start led-server
+          check v0.0.0-ci.1
+
+          rm -r "$releases/latest/download"
+          cp -r "$releases/download/v0.0.0-ci.2" "$releases/latest/download"
+          sudo env "$base" led-update
+          check v0.0.0-ci.2
+          sudo env "$base" led-update
+          check v0.0.0-ci.2
+
+          sudo led-update --rollback
+          check v0.0.0-ci.1
+
+      - name: Server log
+        if: failure()
+        run: sudo journalctl -u led-server --no-pager
+
+      # The runner has no LED hardware, so the client is installed but never started.
+      - name: Install the client without its service
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          releases=$RUNNER_TEMP/releases
+          client=/opt/led-client-check/client
+          sudo apt-get update
+          sudo apt-get install -y build-essential python3-dev python3-venv
+          sudo env "LED_RELEASE_BASE=file://$releases" LED_ROOT=/opt/led-client-check             "LED_BIN_DIR=$RUNNER_TEMP/client-bin" bash "$releases/latest/download/install.sh" client --no-service
+          for file in VERSION main.py config.json requirements.txt led-client.service; do
+            test -f "$client/$file"
+          done
+          "$client/.venv/bin/python" -c 'import pytz, requests, rpi_ws281x, websockets'
+          test ! -e /etc/systemd/system/led-client.service

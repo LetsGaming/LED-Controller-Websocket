@@ -1,0 +1,580 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 022
+
+usage() {
+  cat <<'EOF'
+usage:
+  sudo bash install.sh client|server [--version vX.Y.Z]   install a part
+  sudo led-update [--version vX.Y.Z]                      update every installed part
+  sudo led-update --rollback                              restore the previous version
+  led-update --recover                                    undo an interrupted swap (the units run this)
+
+options:
+  --no-service   do not touch systemd, unit files, users or file owners
+
+environment, for tests:
+  LED_ROOT             install root (default /opt/led-controller); setting it also drops the root check
+  LED_RELEASE_BASE     release URL, may be file:// (default: the GitHub releases of this project)
+  LED_BIN_DIR          directory for led-update (default /usr/local/bin)
+  LED_UNIT_DIR         directory for unit files (default /etc/systemd/system)
+  LED_SYSTEMCTL        systemctl command (default systemctl)
+  LED_SKIP_USER        1: do not create the service user or change file owners
+  LED_PYTHON           python that creates the venv (default python3)
+  LED_HEALTH_SECONDS   how long a started service must stay up (default 15)
+EOF
+}
+
+repo_url=https://github.com/LetsGaming/LED-Controller-Websocket/releases
+release_base=${LED_RELEASE_BASE:-$repo_url}
+root=${LED_ROOT:-/opt/led-controller}
+bin_dir=${LED_BIN_DIR:-/usr/local/bin}
+unit_dir=${LED_UNIT_DIR:-/etc/systemd/system}
+systemctl=${LED_SYSTEMCTL:-systemctl}
+python=${LED_PYTHON:-python3}
+health_seconds=${LED_HEALTH_SECONDS:-15}
+server_user=led
+all_parts=(client server)
+
+use_service=1
+work=
+created_root=
+created_dirs=()
+staged_dirs=()
+stopped_unit=
+locked=
+
+log() { echo "$*"; }
+
+die() {
+  echo "error: $*" >&2
+  exit 1
+}
+
+check_path() {
+  [[ $2 =~ ^/[A-Za-z0-9._/-]+$ && $2 != */ && $2 != *//* && "$2/" != */../* && "$2/" != */./* ]] ||
+    die "$1 must be a plain absolute path, not: $2"
+}
+
+# The only recursive delete in this script. It refuses every path outside the install root.
+remove_tree() {
+  local path=$1
+  [[ -n $root && -n $path && $path == "$root"/?* && "$path/" != */../* ]] ||
+    die "refusing to delete: $path"
+  rm -rf -- "$path"
+}
+
+# A rename is atomic, so a power cut cannot leave a half-deleted tree under the old name.
+discard() {
+  local path=$1
+  [[ -e $path || -L $path ]] || return 0
+  remove_tree "$path.trash"
+  mv -- "$path" "$path.trash"
+  remove_tree "$path.trash"
+}
+
+unit_name() { echo "led-$1.service"; }
+
+service_state() {
+  local state
+  state=$("$systemctl" is-active "$(unit_name "$1")" 2>/dev/null) || true
+  echo "${state:-inactive}"
+}
+
+check_entry() {
+  case $1 in
+    "" | . | .. | */* | config.json | saved_animation.json | saved_animation.json.tmp | logs | \
+      .new | .previous | .restore | .swap-in | .swap-out | *.trash)
+      die "unexpected entry in a release: $1"
+      ;;
+  esac
+}
+
+write_marker() {
+  local file=$1
+  shift
+  printf '%s\n' "$@" >"$file.tmp"
+  mv -f -- "$file.tmp" "$file"
+  sync
+}
+
+# The new version is in place: the replaced one goes, so a second rollback cannot return to it.
+finish_restore() {
+  local dir=$root/$1
+  discard "$dir/.previous"
+  rmdir -- "$dir/.restore"
+  sync
+}
+
+# Safe to run again after an interruption at any point.
+recover_part() {
+  local dir=$root/$1 entry
+  if [[ -f $dir/.swap-in ]]; then
+    while IFS= read -r entry; do
+      [[ -n $entry ]] || continue
+      check_entry "$entry"
+      [[ -e $dir/$entry || -L $dir/$entry ]] || continue
+      # During a rollback this is the only copy of the version being restored.
+      if [[ -d $dir/.restore ]]; then
+        mv -- "$dir/$entry" "$dir/.restore/"
+      else
+        remove_tree "$dir/$entry"
+      fi
+    done <"$dir/.swap-in"
+    write_marker "$dir/.swap-out" ""
+    rm -f -- "$dir/.swap-in"
+    sync
+  fi
+  if [[ -f $dir/.swap-out ]]; then
+    if [[ -d $dir/.previous ]]; then
+      while IFS= read -r -d '' entry; do
+        mv -- "$entry" "$dir/"
+      done < <(find "$dir/.previous" -mindepth 1 -maxdepth 1 -print0)
+      rmdir -- "$dir/.previous"
+    fi
+    sync
+    rm -f -- "$dir/.swap-out"
+    sync
+    log "$1: undid an interrupted update"
+  fi
+  if [[ -d $dir/.restore ]]; then
+    if [[ -z $(find "$dir/.restore" -mindepth 1 -maxdepth 1) ]]; then
+      finish_restore "$1"
+    else
+      if [[ -d $dir/.previous ]]; then rmdir -- "$dir/.previous"; fi
+      mv -- "$dir/.restore" "$dir/.previous"
+      sync
+    fi
+  fi
+}
+
+needs_recovery() {
+  [[ -f $root/$1/.swap-in || -f $root/$1/.swap-out || -d $root/$1/.restore ]]
+}
+
+# Moves the release in $dir/<source> into place and keeps the replaced one in $dir/.previous.
+swap_part() {
+  local part=$1 dir=$root/$1 source=$root/$1/$2 entry
+  local -a new=() old=()
+  local -A seen=()
+
+  while IFS= read -r entry; do
+    check_entry "$entry"
+    new+=("$entry")
+  done <"$source/.files"
+
+  if [[ -f $dir/.files ]]; then
+    while IFS= read -r entry; do
+      check_entry "$entry"
+      seen[$entry]=1
+    done <"$dir/.files"
+  fi
+  for entry in "${new[@]}"; do seen[$entry]=1; done
+  for entry in "${!seen[@]}"; do
+    if [[ -e $dir/$entry || -L $dir/$entry ]]; then old+=("$entry"); fi
+  done
+
+  discard "$dir/.previous"
+  mkdir -- "$dir/.previous"
+  sync
+
+  write_marker "$dir/.swap-out" ""
+  for entry in "${old[@]}"; do mv -- "$dir/$entry" "$dir/.previous/"; done
+  sync
+  write_marker "$dir/.swap-in" "${new[@]}"
+  rm -f -- "$dir/.swap-out"
+  for entry in "${new[@]}"; do mv -- "$source/$entry" "$dir/"; done
+  sync
+  rm -f -- "$dir/.swap-in"
+  sync
+
+}
+
+# Not through .new: a later run deletes that as a leftover.
+restore_previous() {
+  local dir=$root/$1
+  mv -- "$dir/.previous" "$dir/.restore"
+  sync
+  swap_part "$1" .restore
+  finish_restore "$1"
+}
+
+stop_service() {
+  [[ $(service_state "$1") != inactive ]] || return 0
+  stopped_unit=$(unit_name "$1")
+  "$systemctl" stop "$stopped_unit" || die "cannot stop $stopped_unit"
+}
+
+start_service() {
+  local unit
+  unit=$(unit_name "$1")
+  stopped_unit=
+  "$systemctl" start "$unit"
+}
+
+stays_up() {
+  local second
+  for ((second = 0; second < health_seconds; second++)); do
+    sleep 1
+    [[ $(service_state "$1") == active ]] || return 1
+  done
+  [[ $(service_state "$1") == active ]]
+}
+
+install_unit() {
+  local part=$1 unit target
+  unit=$(unit_name "$part")
+  target=$unit_dir/$unit
+  mkdir -p -- "$unit_dir"
+  if [[ -f $target ]] && ! grep -qF "WorkingDirectory=$root/$part" "$target"; then
+    # An older install under this unit name must not keep running beside the new one.
+    if [[ $(service_state "$part") != inactive ]]; then
+      "$systemctl" stop "$unit" || die "cannot stop $unit"
+    fi
+    cp -- "$target" "$target.bak"
+    log "$part: saved the old unit file as $target.bak"
+  fi
+  sed -e "s|/opt/led-controller|$root|g" -e "s|/usr/local/bin/led-update|$bin_dir/led-update|g" \
+    "$root/$part/$unit" >"$target.tmp"
+  chmod 644 "$target.tmp"
+  sync
+  mv -f -- "$target.tmp" "$target"
+  "$systemctl" daemon-reload
+}
+
+ensure_server_user() {
+  local group=(--user-group)
+  ((use_service)) && [[ ${LED_SKIP_USER:-} != 1 ]] || return 0
+  ! id -u "$server_user" >/dev/null 2>&1 || return 0
+  if getent group "$server_user" >/dev/null; then group=(--gid "$server_user"); fi
+  useradd --system "${group[@]}" --no-create-home --shell /usr/sbin/nologin "$server_user"
+}
+
+prepare_server_logs() {
+  local logs=$root/server/logs
+  [[ ! -L $logs ]] || die "$logs is a symlink"
+  mkdir -p -- "$logs"
+  [[ ${LED_SKIP_USER:-} != 1 ]] || return 0
+  chown -R -h "$server_user:" "$logs"
+}
+
+fetch() {
+  local url=$1 target=$2
+  curl -fsSL --retry 3 --proto '=https,file' --proto-redir '=https' -o "$target" "$url" ||
+    die "download failed: $url"
+}
+
+fetch_asset() {
+  local name=$1 line
+  fetch "$download_url/$name" "$work/$name"
+  line=$(awk -v name="$name" '$2 == name || $2 == "*" name { print; exit }' "$work/SHA256SUMS")
+  [[ -n $line ]] || die "SHA256SUMS does not list $name"
+  (cd "$work" && printf '%s\n' "$line" | sha256sum -c - >/dev/null 2>&1) ||
+    die "checksum mismatch: $name"
+}
+
+read_id() {
+  local id=0
+  if [[ -f $1 ]]; then id=$(<"$1"); fi
+  [[ $id =~ ^[0-9]+$ ]] || id=0
+  echo "$id"
+}
+
+# The parts' own ids count too, in case a power cut came before .last-update was written.
+last_update() {
+  local last part id
+  last=$(read_id "$root/.last-update")
+  for part in "${all_parts[@]}"; do
+    id=$(read_id "$root/$part/.update-id")
+    if ((id > last)); then last=$id; fi
+  done
+  echo "$last"
+}
+
+# Builds the new release in $root/<part>/.new, or sets is_current if that version is installed.
+stage_part() {
+  local part=$1 dir=$root/$1 staged=$root/$1/.new asset=led-$1.tar.gz main entry version file
+  [[ $part == client ]] && main=main.py || main=app.py
+
+  is_current=0
+  fetch_asset "$asset"
+
+  if [[ ! -d $dir ]]; then
+    mkdir -- "$dir"
+    created_dirs+=("$dir")
+  fi
+  discard "$staged"
+  mkdir -- "$staged"
+  staged_dirs+=("$staged")
+  tar -xzf - -C "$staged" --no-same-owner <"$work/$asset"
+
+  for entry in VERSION "$main" "$(unit_name "$part")" requirements.txt config_structure.json; do
+    [[ -f $staged/$entry ]] || die "$asset: $entry is missing"
+  done
+  version=$(<"$staged/VERSION")
+  [[ -z $requested || $version == "$requested" || v$version == "$requested" ]] ||
+    die "$asset holds $version, not $requested"
+
+  if [[ -f $dir/VERSION && $(<"$dir/VERSION") == "$version" ]] &&
+    "$dir/.venv/bin/python" -c '' >/dev/null 2>&1; then
+    log "$part: already at $version"
+    discard "$staged"
+    is_current=1
+    return 0
+  fi
+
+  log "$part: preparing $version"
+  "$python" -c 'import sys; sys.exit(sys.version_info < (3, 11))' ||
+    die "Python 3.11 or newer is required ($python is older or does not run). Nothing changed."
+  "$python" -m venv "$staged/.venv" ||
+    die "cannot create a venv. On Debian: sudo apt install python3-venv. Nothing changed."
+  if ! "$staged/.venv/bin/python" -m pip install --disable-pip-version-check -r "$staged/requirements.txt"; then
+    [[ $part != client ]] ||
+      echo "rpi_ws281x may need a compiler: sudo apt install build-essential python3-dev" >&2
+    die "$part: pip failed. Nothing changed."
+  fi
+
+  # pip writes the venv path into its scripts, and the venv moves one level up.
+  while IFS= read -r -d '' file; do
+    if grep -qIF "$staged/.venv" "$file"; then
+      sed -i "s|$staged/.venv|$dir/.venv|g" "$file"
+    fi
+  done < <(find "$staged/.venv" -maxdepth 2 -type f -print0)
+
+  echo "$update_id" >"$staged/.update-id"
+  (cd "$staged" && find . -mindepth 1 -maxdepth 1 ! -name .files | sed 's|^\./||') >"$work/files"
+  echo .files >>"$work/files"
+  cp -- "$work/files" "$staged/.files"
+  chmod -R u+rwX,go+rX,go-w "$staged"
+  sync
+}
+
+write_config() {
+  local dir=$root/$1
+  [[ ! -e $dir/config.json && ! -L $dir/config.json ]] || return 0
+  cp -- "$dir/config_structure.json" "$dir/config.json.tmp"
+  sync
+  mv -- "$dir/config.json.tmp" "$dir/config.json"
+  log "$1: edit $dir/config.json before you start the service"
+}
+
+# Brings an installed part's config, user and unit in line with its current files.
+configure_part() {
+  local part=$1
+  write_config "$part"
+  ((use_service)) || return 0
+  if [[ $part == server ]]; then prepare_server_logs; fi
+  install_unit "$part"
+  if [[ $command == "$part" ]]; then "$systemctl" enable "$(unit_name "$part")"; fi
+}
+
+apply_part() {
+  local part=$1 dir=$root/$1 first=0 was=inactive version
+  [[ -f $dir/VERSION ]] || first=1
+  version=$(<"$dir/.new/VERSION")
+
+  if ((use_service)); then
+    was=$(service_state "$part")
+    stop_service "$part"
+  fi
+  swap_part "$part" .new
+  rmdir -- "$dir/.new"
+  if [[ ! -f $dir/.previous/VERSION ]]; then discard "$dir/.previous"; fi
+  write_marker "$root/.last-update" "$update_id"
+  configure_part "$part"
+  log "$part: installed $version"
+
+  ((use_service)) || return 0
+  if ((first)); then
+    stopped_unit=
+    [[ $was == inactive ]] || log "$part: stopped the previous $(unit_name "$part")"
+    log "$part: the service is enabled and not started: sudo systemctl start $(unit_name "$part")"
+    return 0
+  fi
+  [[ $was != inactive ]] || return 0
+
+  if start_service "$part" && stays_up "$part"; then
+    return 0
+  fi
+  [[ -f $dir/.previous/VERSION ]] ||
+    die "$part: the service does not stay up and there is no previous version"
+  echo "$part: the service does not stay up, rolling back" >&2
+  stop_service "$part"
+  restore_previous "$part"
+  install_unit "$part"
+  start_service "$part" || true
+  die "$part: rolled back to $(<"$dir/VERSION"). Log: journalctl -u $(unit_name "$part")"
+}
+
+rollback_part() {
+  local part=$1 dir=$root/$1 was=inactive
+  if ((use_service)); then
+    was=$(service_state "$part")
+    stop_service "$part"
+  fi
+  restore_previous "$part"
+  configure_part "$part"
+  log "$part: restored $(<"$dir/VERSION")"
+  if [[ $was != inactive ]] && ! { start_service "$part" && stays_up "$part"; }; then
+    echo "$part: the service does not stay up: journalctl -u $(unit_name "$part")" >&2
+    rollback_failed=1
+  fi
+  stopped_unit=
+}
+
+install_self() {
+  mkdir -p -- "$bin_dir"
+  cp -- "$work/install.sh" "$bin_dir/led-update.tmp"
+  chmod 755 "$bin_dir/led-update.tmp"
+  sync
+  mv -f -- "$bin_dir/led-update.tmp" "$bin_dir/led-update"
+}
+
+# shellcheck disable=SC2317,SC2329 # run by the EXIT trap
+cleanup() {
+  local status=$? part dir
+  trap - EXIT
+  set +e
+  # Without the lock, a pending swap belongs to another run.
+  for part in "${all_parts[@]}"; do
+    if [[ -n $locked ]] && needs_recovery "$part"; then
+      (
+        set -e
+        recover_part "$part"
+      )
+    fi
+  done
+  if [[ -n $stopped_unit ]]; then "$systemctl" start "$stopped_unit"; fi
+  for dir in "${staged_dirs[@]}"; do
+    if [[ -d $dir && ! -f ${dir%/.new}/.swap-in ]]; then (remove_tree "$dir"); fi
+  done
+  if [[ -n $work ]]; then (remove_tree "$work"); fi
+  for dir in "${created_dirs[@]}"; do rmdir -- "$dir" 2>/dev/null; done
+  if [[ -n $created_root ]]; then
+    rm -f -- "$root/.lock"
+    rmdir -- "$root" 2>/dev/null
+  fi
+  exit "$status"
+}
+
+lock() {
+  command -v flock >/dev/null 2>&1 || return 0
+  exec 9>"$root/.lock"
+  flock "$@" 9 || die "another install or update is running"
+}
+
+main() {
+  local part action=update
+  rollback_failed=0
+  command=
+  requested=
+
+  while (($#)); do
+    case $1 in
+      client | server)
+        [[ -z $command ]] || die "name one part"
+        command=$1
+        ;;
+      --version)
+        [[ $# -ge 2 ]] || die "--version needs a value"
+        requested=$2
+        shift
+        ;;
+      --rollback) action=rollback ;;
+      --recover) action=recover ;;
+      --no-service) use_service=0 ;;
+      -h | --help)
+        usage
+        return 0
+        ;;
+      *)
+        usage >&2
+        die "unknown argument: $1"
+        ;;
+    esac
+    shift
+  done
+
+  if [[ -n $requested ]]; then
+    [[ $requested =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || die "invalid version: $requested"
+    requested=v${requested#v}
+  fi
+  [[ $action == update || -z $command$requested ]] || die "--$action takes no part and no version"
+  check_path LED_ROOT "$root"
+  check_path LED_BIN_DIR "$bin_dir"
+  [[ $health_seconds =~ ^[0-9]+$ ]] || die "LED_HEALTH_SECONDS must be a number"
+
+  # The units run this on every start, so the normal case must not need the lock.
+  if [[ $action == recover ]] && ! needs_recovery client && ! needs_recovery server; then
+    return 0
+  fi
+  [[ $EUID -eq 0 || -n ${LED_ROOT:-} ]] || die "run this with sudo"
+
+  trap cleanup EXIT
+  trap 'exit 1' HUP INT TERM
+  if [[ ! -d $root ]]; then
+    mkdir -p -- "$root"
+    created_root=1
+  fi
+  # A unit starting during an update waits for it, then looks for markers again.
+  if [[ $action == recover ]]; then lock -w 60; else lock -n; fi
+  locked=1
+  for part in "${all_parts[@]}"; do
+    [[ ! -L $root/$part ]] || die "$root/$part is a symlink"
+    if needs_recovery "$part"; then recover_part "$part"; fi
+  done
+  [[ $action != recover ]] || return 0
+
+  # A killed run cannot clean up after itself.
+  for part in "$root"/.tmp.* "$root"/{client,server}/{.new,*.trash,.*.trash}; do
+    if [[ -e $part ]]; then remove_tree "$part"; fi
+  done
+
+  local -a parts=() changed=()
+  if [[ -n $command ]]; then
+    parts=("$command")
+  else
+    for part in "${all_parts[@]}"; do
+      if [[ -f $root/$part/VERSION ]]; then parts+=("$part"); fi
+    done
+    ((${#parts[@]})) || die "nothing is installed in $root. Use: sudo bash install.sh client|server"
+  fi
+
+  if [[ $action == rollback ]]; then
+    local last
+    last=$(last_update)
+    for part in "${parts[@]}"; do
+      if [[ -f $root/$part/.previous/VERSION && $(read_id "$root/$part/.update-id") == "$last" ]]; then
+        changed+=("$part")
+      fi
+    done
+    ((${#changed[@]})) || die "there is no previous version to restore"
+    if [[ " ${changed[*]} " == *" server "* ]]; then ensure_server_user; fi
+    for part in "${changed[@]}"; do rollback_part "$part"; done
+    ((!rollback_failed)) || die "restored, but not every service is up"
+    return 0
+  fi
+
+  work=$(mktemp -d "$root/.tmp.XXXXXX")
+  local download_url=$release_base/latest/download
+  [[ -z $requested ]] || download_url=$release_base/download/$requested
+  fetch "$download_url/SHA256SUMS" "$work/SHA256SUMS"
+  fetch_asset install.sh
+
+  local -a current=()
+  update_id=$(($(last_update) + 1))
+  for part in "${parts[@]}"; do
+    stage_part "$part"
+    if ((is_current)); then current+=("$part"); else changed+=("$part"); fi
+  done
+
+  if [[ " ${parts[*]} " == *" server "* ]]; then ensure_server_user; fi
+  install_self
+  for part in "${current[@]}"; do configure_part "$part"; done
+  for part in "${changed[@]}"; do apply_part "$part"; done
+  created_dirs=()
+  created_root=
+}
+
+main "$@"
+exit

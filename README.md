@@ -6,7 +6,7 @@ Control WS281x LED strips on Raspberry Pis from a web GUI on your local network.
 |---|---|---|
 | `Server` | HTTP API (port 5000) and strip hub (WebSocket, port 8888) | any machine on the LAN |
 | `Client` | drives one LED strip and connects to the hub | each Raspberry Pi |
-| `GUI` | Ionic Vue web app that calls the HTTP API | built or served on any machine |
+| `GUI` | Ionic Vue web app that calls the HTTP API | the server serves it from a release |
 
 More: [HTTP API](docs/api.md), [Raspberry Pi and service operation](docs/pi-operation.md), [Server settings](Server/README.md), [Client settings](Client/readme.md).
 
@@ -21,13 +21,77 @@ Use this project on a trusted LAN only. Never forward port 5000 or 8888 to the i
 
 ## Requirements
 
-- Python 3.11 or newer on the server and on every Pi
-- Node 24 for the GUI
+- Python 3.11 or newer on the server and on every Pi, with `python3-venv` and `curl`
+- Linux with systemd on the server and on every Pi
 - A Raspberry Pi with a WS281x strip. The pinned `rpi_ws281x` 5.0.0 does not support the Raspberry Pi 5.
 
-## Setup
+## Install
 
-Clone on the server, on every Pi and on the machine that builds the GUI:
+The install uses the release files. Releases exist only after a `v*` tag is published. If the [releases page](https://github.com/LetsGaming/LED-Controller-Websocket/releases) has no release, use the setup under [Development](#development). The client install is not yet verified on a real Raspberry Pi.
+
+### Server
+
+```bash
+curl -fLO https://github.com/LetsGaming/LED-Controller-Websocket/releases/latest/download/install.sh
+sudo bash install.sh server
+```
+
+The installer enables the service and does not start it. Edit the settings ([Server settings](Server/README.md)), then start:
+
+```bash
+sudo nano /opt/led-controller/server/config.json
+sudo systemctl start led-server
+```
+
+Open `http://<server>:5000` (the port is `api.port`). The server serves the GUI itself. The GUI needs no configuration and no `allowed_origins` entry. Open the API port and the hub port (8888) in the firewall of the server.
+
+### Client (on each Raspberry Pi)
+
+```bash
+curl -fLO https://github.com/LetsGaming/LED-Controller-Websocket/releases/latest/download/install.sh
+sudo bash install.sh client
+```
+
+Edit the settings. At least set `websocket.server_address`, `websocket.server_port`, `strip.LED_COUNT`, `strip.LED_PIN` and `sunset_provider` ([Client settings](Client/readme.md)). Then start:
+
+```bash
+sudo nano /opt/led-controller/client/config.json
+sudo systemctl start led-client
+```
+
+If pip fails on `rpi_ws281x`, run `sudo apt install build-essential python3-dev` and run the installer again.
+
+### Update
+
+```bash
+sudo led-update
+```
+
+Update the server and every Pi to the same version. Versions, rollback, file locations and service changes: [Raspberry Pi and service operation](docs/pi-operation.md).
+
+## Upgrade from the old version
+
+The protocol and the HTTP API changed. Old and new parts do not work together. Update the server and every Pi at the same time.
+
+To move from a cloned install to a release install, follow [Move from a cloned install](docs/pi-operation.md#move-from-a-cloned-install). Then compare each `config.json` with its `config_structure.json`:
+
+- `websocket.allow_duplicate_names` (server) is gone. Strips are told apart by ID, so equal names are allowed.
+- `websocket.strip_id` (client) is new and optional.
+- Check `api.allowed_origins` (server). Only a GUI on another web address needs an entry.
+- If you run the GUI from a clone, set `server.port` in `GUI/config.json` to `5000` (the old template had `-1`).
+
+What happens on a Pi:
+
+- `saved_animation.json` is converted on the first start. A saved effect with values outside the new ranges is dropped, and the strip shows the default colour.
+- With the schedule enabled, the Pi applies the last past schedule time on its first start. The strip can turn on or off at once.
+
+The Android app ID is now `io.github.letsgaming.ledcontroller`. Android treats it as a new app. Remove the old one.
+
+The Android build is untested and probably blocked: the app is served with the `https` scheme, and the API uses `http`.
+
+## Development
+
+To work on the code, run it from a clone. This needs Node 24 for the GUI. Clone on the server, on every Pi and on the machine that builds the GUI:
 
 ```bash
 git clone https://github.com/LetsGaming/LED-Controller-Websocket.git
@@ -36,7 +100,7 @@ cd LED-Controller-Websocket
 
 All commands below start in this folder. Folder names are case sensitive on Linux.
 
-### 1. Server
+### Server
 
 ```bash
 python3 -m venv .venv
@@ -70,7 +134,7 @@ python app.py
 
 Both ports listen on all interfaces. Open them in the firewall of the server.
 
-### 2. Clients (on each Raspberry Pi)
+### Clients (on each Raspberry Pi)
 
 ```bash
 python3 -m venv .venv
@@ -94,7 +158,7 @@ sudo ../.venv/bin/python main.py --name "Living room"
 
 `--name` is optional. Without it the strip shows the host name of the Pi.
 
-### 3. GUI
+### GUI
 
 ```bash
 cd GUI
@@ -119,28 +183,6 @@ To open the GUI from a phone or a second machine:
 3. Add the GUI address (for example `http://192.168.2.10:5173`) to `api.allowed_origins` and restart the server.
 
 For a static build, run `npm run build` and serve `GUI/dist` with any web server. The build contains the values of `config.json`, so build again after a change. Add the address of that web server to `allowed_origins`.
-
-## Upgrade from the old version
-
-The protocol and the HTTP API changed. Old and new parts do not work together.
-
-1. Update the server, the GUI and every Pi at the same time.
-2. Make sure that the server and every Pi have Python 3.11 or newer. Create the venvs again if not.
-3. Install the dependencies again (`pip install -r ...`, `npm ci`).
-4. Compare each `config.json` with its `config_structure.json`:
-   - `websocket.allow_duplicate_names` (server) is gone. Strips are told apart by ID, so equal names are allowed.
-   - `websocket.strip_id` (client) is new and optional.
-   - Set `server.port` in `GUI/config.json` to `5000` (the old template had `-1`).
-   - Check `api.allowed_origins` (server).
-
-What happens on a Pi:
-
-- `Client/saved_animation.json` is converted on the first start. A saved effect with values outside the new ranges is dropped, and the strip shows the default colour.
-- With the schedule enabled, the Pi applies the last past schedule time on its first start. The strip can turn on or off at once.
-
-The Android app ID is now `io.github.letsgaming.ledcontroller`. Android treats it as a new app. Remove the old one.
-
-The Android build is untested and probably blocked: the app is served with the `https` scheme, and the API uses `http`.
 
 ## Contributing
 

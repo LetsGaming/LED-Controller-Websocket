@@ -1,50 +1,23 @@
 # Raspberry Pi and service operation
 
-How to run the client and the server at boot with systemd. There is no installer.
+How to operate a release install. To install, see the [README](../README.md#install).
 
-The unit files in [`deploy`](../deploy) expect the repository in `/opt/LED-Controller-Websocket` with a venv in `.venv`. If you use another path, change `WorkingDirectory` and `ExecStart`.
+Releases exist only after a `v*` tag is published. The client install is not yet verified on a real Raspberry Pi.
 
-## Prepare the folder
+## Files
 
-```bash
-sudo git clone https://github.com/LetsGaming/LED-Controller-Websocket.git /opt/LED-Controller-Websocket
-sudo chown -R "$USER": /opt/LED-Controller-Websocket
-cd /opt/LED-Controller-Websocket
-python3 -m venv .venv
-```
+| What | Client | Server |
+|---|---|---|
+| Folder | `/opt/led-controller/client` | `/opt/led-controller/server` |
+| Settings | `config.json` | `config.json` |
+| Logs | `logs/info.log`, `logs/error.log` | `logs/info.log`, `logs/error.log` |
+| Strip state | `saved_animation.json` | none |
+| Installed version | `VERSION` | `VERSION` |
+| Previous version | `.previous/` | `.previous/` |
+| Unit file | `/etc/systemd/system/led-client.service` | `/etc/systemd/system/led-server.service` |
+| Service user | `root` (the LED driver needs it) | `led` |
 
-## Client service (on each Pi)
-
-```bash
-.venv/bin/pip install -r Client/requirements.txt
-cp Client/config_structure.json Client/config.json
-nano Client/config.json
-sudo cp deploy/led-client.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now led-client
-```
-
-If pip finds no ready `rpi_ws281x` package, it compiles it. Then first run `sudo apt install build-essential python3-dev`.
-
-The client runs as root, because the LED driver needs it. The strip shows the host name of the Pi. For another name, add `--name "Living room"` to `ExecStart`.
-
-## Server service
-
-The server does not need root. The unit runs it as the user `led`, which must be able to write the log folder:
-
-```bash
-.venv/bin/pip install -r Server/requirements.txt
-cp Server/config_structure.json Server/config.json
-nano Server/config.json
-sudo useradd --system --no-create-home led
-sudo install -d -o led -g led Server/logs
-sudo chown -R led:led Server/logs
-sudo cp deploy/led-server.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now led-server
-```
-
-If the server and a client run on the same Pi, both can use this one folder and venv.
+The update command is `/usr/local/bin/led-update`. An update keeps `config.json`, `saved_animation.json` and `logs/`.
 
 ## Status and logs
 
@@ -53,25 +26,80 @@ systemctl status led-client
 journalctl -u led-client -f
 ```
 
-Use `led-server` for the server.
+Use `led-server` for the server. After a change of `config.json`, restart the service:
 
-| What | Where |
-|---|---|
-| Client logs | `Client/logs/info.log`, `Client/logs/error.log` |
-| Server logs | `Server/logs/info.log`, `Server/logs/error.log` |
-| Strip state | `Client/saved_animation.json` |
+```bash
+sudo systemctl restart led-client
+```
 
 A restart restores the saved state. Delete `saved_animation.json` while the service is stopped to start fresh.
 
 ## Update
 
-Update the server, the GUI and every Pi together.
-
 ```bash
-cd /opt/LED-Controller-Websocket
-git pull
-.venv/bin/pip install -r Client/requirements.txt
-sudo systemctl restart led-client
+sudo led-update
+sudo led-update --version v2.0.0
 ```
 
-On the server, use `Server/requirements.txt` and `led-server`. Coming from the old version, read the upgrade section of the [README](../README.md) first.
+The first command installs the latest release. The second installs the given version. Both update every part that is installed on this machine. Update the server and every Pi to the same version.
+
+- The checksum is verified and the new dependencies are installed before the service stops. A failure in this phase changes nothing.
+- A running service is started again. A stopped service stays stopped.
+- If the service does not stay up, the updater restores the previous version.
+
+## Rollback
+
+```bash
+sudo led-update --rollback
+```
+
+This restores the previous version of only the parts that the last update changed. It works once for each update: the replaced version is deleted. A first install has no previous version.
+
+## Change the service
+
+Each update overwrites the unit files. Do not edit them. Put changes in a systemd drop-in. For example, to set the strip name:
+
+```bash
+sudo systemctl edit led-client
+```
+
+Enter this, save, and then run `sudo systemctl restart led-client`:
+
+```ini
+[Service]
+ExecStart=
+ExecStart=/opt/led-controller/client/.venv/bin/python main.py --name "Living room"
+```
+
+The empty `ExecStart=` removes the original command.
+
+## Move from a cloned install
+
+These steps assume a clone in `/opt/LED-Controller-Websocket`. Use your path if it differs. Read the [upgrade section](../README.md#upgrade-from-the-old-version) of the README too.
+
+1. Stop every client or server that you started by hand.
+2. Run the installer ([README](../README.md#install)). It stops an old `led-client` or `led-server` service, saves its unit file with the suffix `.bak` and replaces it. It does not start the new service.
+3. Copy your files. On a Pi:
+
+   ```bash
+   sudo cp /opt/LED-Controller-Websocket/Client/config.json /opt/led-controller/client/
+   sudo cp /opt/LED-Controller-Websocket/Client/saved_animation.json /opt/led-controller/client/
+   ```
+
+   Run the second command only if `saved_animation.json` exists.
+
+   On the server:
+
+   ```bash
+   sudo cp /opt/LED-Controller-Websocket/Server/config.json /opt/led-controller/server/
+   ```
+
+4. If your old unit file had `--name` or other changes, add them as a [drop-in](#change-the-service).
+5. Start the service: `sudo systemctl start led-client` or `sudo systemctl start led-server`.
+
+Old logs stay in the clone.
+
+## Publishing a release
+
+- Push a tag of the form `vX.Y.Z`. Tags only move forward. A later patch on an older line would become "latest" and downgrade machines.
+- If publishing fails, delete the draft release for the tag and run the job again.

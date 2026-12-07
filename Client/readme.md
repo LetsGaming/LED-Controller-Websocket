@@ -4,7 +4,29 @@ Drives one WS281x strip on a Raspberry Pi and connects to the server. Requires P
 
 ## Install and run
 
-From the repository root on the Pi:
+On the Pi:
+
+```bash
+curl -fLO https://github.com/LetsGaming/LED-Controller-Websocket/releases/latest/download/install.sh
+sudo bash install.sh client
+```
+
+Edit `/opt/led-controller/client/config.json`, then start the service:
+
+```bash
+sudo nano /opt/led-controller/client/config.json
+sudo systemctl start led-client
+```
+
+Releases exist only after a `v*` tag is published. This client install is not yet verified on a real Raspberry Pi.
+
+pip compiles `rpi_ws281x` from source if it finds no ready package. Then it needs a C compiler and the Python headers (on Raspberry Pi OS: `sudo apt install build-essential python3-dev`).
+
+The strip shows the host name of the Pi. For another name, see [Change the service](../docs/pi-operation.md#change-the-service). Updates and rollback: [Raspberry Pi and service operation](../docs/pi-operation.md).
+
+## Development
+
+From the repository root of a clone on the Pi:
 
 ```bash
 python3 -m venv .venv
@@ -14,13 +36,9 @@ cd Client
 sudo ../.venv/bin/python main.py --name NAME
 ```
 
-pip compiles `rpi_ws281x` from source if it finds no ready package. Then it needs a C compiler and the Python headers (on Raspberry Pi OS: `sudo apt install build-essential python3-dev`).
-
 Edit `config.json` before the first start. The client does not start without it. `--name` is optional; the default is the host name.
 
 The LED driver needs root. Use the full path of the venv's Python with `sudo`, because plain `sudo python` uses the system Python.
-
-To start at boot, see [Raspberry Pi and service operation](../docs/pi-operation.md).
 
 ## config.json
 
@@ -82,7 +100,7 @@ Set a fixed `turn_on_time` or disable the schedule to send nothing.
 
 ## Files
 
-All in this folder, owned by root when the client runs with `sudo`:
+In `/opt/led-controller/client` after a release install, or in this folder when you run from a clone. The client runs as root, so root owns the files it writes:
 
 | File | Content |
 |---|---|
