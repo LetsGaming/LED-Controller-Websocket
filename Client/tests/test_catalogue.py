@@ -54,3 +54,23 @@ def test_rejects(effect, args):
 def test_has_all_effects():
     assert len(EFFECTS) == 20 and "random_bounce" in EFFECTS
     assert all(name == effect.name for name, effect in EFFECTS.items())
+
+
+def test_parameter_ranges_match_the_contract():
+    actual = {
+        (effect.name, param.name): (param.min, param.max, param.default)
+        for effect in EFFECTS.values()
+        for param in effect.params
+    }
+    assert actual == {
+        ("custom_fill", "percentage"): (0, 100, 50),
+        ("blink", "blinking_speed"): (1, 20, 2),
+        ("fade", "steps"): (2, 200, 50),
+        ("fade", "fading_speed"): (1, 20, 2),
+        ("sparkle", "sparkle_count"): (1, 100, 20),
+        ("scanner_effect", "scan_speed"): (1, 200, 50),
+        ("scanner_effect", "tail_length"): (1, 50, 8),
+        ("yoyo_theater", "yoyo_speed"): (1, 5000, 1000),
+        ("breathing_effect", "breathing_duration"): (1, 30, 4),
+        ("color_ripple", "ripple_speed"): (1, 100, 30),
+    }
