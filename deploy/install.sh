@@ -324,6 +324,8 @@ stage_part() {
   fi
 
   log "$part: preparing $version"
+  "$python" -c 'import sys; sys.exit(sys.version_info < (3, 11))' ||
+    die "Python 3.11 or newer is required ($python is older or does not run). Nothing changed."
   "$python" -m venv "$staged/.venv" ||
     die "cannot create a venv. On Debian: sudo apt install python3-venv. Nothing changed."
   if ! "$staged/.venv/bin/python" -m pip install --disable-pip-version-check -r "$staged/requirements.txt"; then

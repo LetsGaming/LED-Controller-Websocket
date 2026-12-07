@@ -30,6 +30,10 @@ fail() {
 
 cat >"$LED_PYTHON" <<'FAKE'
 #!/usr/bin/env bash
+if [[ $1 == -c ]]; then
+  [[ -z ${FAKE_PYTHON_OLD:-} ]]
+  exit
+fi
 [[ $1 == -m && $2 == venv ]] || exit 1
 mkdir -p "$3/bin"
 cat >"$3/bin/python" <<'PY'
@@ -131,6 +135,11 @@ latest v1.0.0
 echo "failed first install changes nothing"
 if FAKE_PIP_FAIL=1 installer client --no-service; then fail "pip failure was ignored"; fi
 grep -q "build-essential python3-dev" "$work/log" || fail "no compiler hint"
+[[ ! -e $LED_ROOT && ! -e $LED_BIN_DIR ]] || fail "failed install left files"
+
+echo "an old python changes nothing"
+if FAKE_PYTHON_OLD=1 installer client --no-service; then fail "old python was accepted"; fi
+grep -q "Python 3.11 or newer" "$work/log" || fail "wrong error for an old python"
 [[ ! -e $LED_ROOT && ! -e $LED_BIN_DIR ]] || fail "failed install left files"
 
 echo "fresh install"

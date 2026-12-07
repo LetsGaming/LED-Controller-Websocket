@@ -86,6 +86,8 @@ These steps assume a clone in `/opt/LED-Controller-Websocket`. Use your path if 
    sudo cp /opt/LED-Controller-Websocket/Client/saved_animation.json /opt/led-controller/client/
    ```
 
+   Run the second command only if `saved_animation.json` exists.
+
    On the server:
 
    ```bash
@@ -96,3 +98,8 @@ These steps assume a clone in `/opt/LED-Controller-Websocket`. Use your path if 
 5. Start the service: `sudo systemctl start led-client` or `sudo systemctl start led-server`.
 
 Old logs stay in the clone.
+
+## Publishing a release
+
+- Push a tag of the form `vX.Y.Z`. Tags only move forward. A later patch on an older line would become "latest" and downgrade machines.
+- If publishing fails, delete the draft release for the tag and run the job again.
