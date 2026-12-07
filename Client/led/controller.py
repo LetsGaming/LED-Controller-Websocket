@@ -32,6 +32,7 @@ from led.animations.staticAnimations import CustomFill, FillColor, SetWhite
 from led.catalogue import EFFECTS, CatalogueError, validate_args
 from utils.logger import LOGGER
 from utils.sunset_provider import SunsetProvider
+from utils.utils import clamp_channel
 
 MAX_BRIGHTNESS = 255
 DEFAULT_EFFECT = "custom_color"
@@ -65,6 +66,7 @@ STATIC_EFFECTS = frozenset({"white", "custom_color", "custom_fill"})
 
 class LEDController():
     def __init__(self, strip_config, sunset_config, state_path: str):
+        strip_config = {**strip_config, "LED_BRIGHTNESS": clamp_channel(strip_config["LED_BRIGHTNESS"])}
         self.strip_config = strip_config
         self.state_path = state_path
         self.on_change = None
@@ -105,7 +107,7 @@ class LEDController():
         start_time = time.time()
         duration_ms = 2250
         end_time = start_time + (duration_ms / 1000.0)
-        fade_interval = 1.0 / brightness
+        fade_interval = 1.0 / max(brightness, 1)
 
         while time.time() < end_time:
             elapsed = time.time() - start_time
@@ -269,8 +271,8 @@ class LEDController():
                 LOGGER.error("Discarding the saved effect: %s", error)
         self._last_event_at = state["last_event_at"]
         self._on = state["on"]
-        if self._on and self._effect is not None:
-            self._start_animation(self._effect, self._args)
+        if self._on:
+            self._turn_on()
         self._save()
 
     def _save(self):

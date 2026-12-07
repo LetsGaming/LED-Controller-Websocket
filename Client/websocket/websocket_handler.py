@@ -1,201 +1,133 @@
 import asyncio
 import json
-import websockets
-from utils.logger import LOGGER
+
+from websockets.asyncio.client import ClientConnection, connect
+from websockets.exceptions import ConnectionClosed
+
 from led.catalogue import CatalogueError
 from led.controller import LEDController
+from utils.logger import LOGGER
 
-from websocket.responses import *
+PROTOCOL = 2
+# The server closes the connection on a longer name or a frame over 64 KiB.
+MAX_NAME_LENGTH = 128
+MAX_ERROR_LENGTH = 200
+
+
+class _UnknownCommand(Exception):
+    pass
+
 
 class WebSocketHandlerClient:
-    """
-    Handles WebSocket communication for the LED controller client.
-    """
+    def __init__(self, strip_id: str, name: str, uri: str, controller: LEDController, retry_seconds: float = 5.0):
+        self.strip_id = strip_id
+        self.name = name[:MAX_NAME_LENGTH]
+        self.uri = uri
+        self.controller = controller
+        self.retry_seconds = retry_seconds
 
-    def __init__(self, client_name: str, server_address: str, server_port: str, led_controller: LEDController):
-        """
-        Initializes the WebSocketHandlerClient.
-
-        Args:
-            client_name (str): The name the client should conenct with.
-            server_address (str): The address of the WebSocket server.
-            server_port (str): The port of the WebSocket server.
-            led_controller (LEDController): An instance of the LEDController.
-            logger (Logger): Logger to log messages and other information.
-        """
-        self.client_name = client_name
-        self.server_address = server_address
-        self.server_port = server_port
-        self.led_controller = led_controller
-        
-        # Map command names to handler methods
-        self.handlers = {
-            'set_online_state': self._set_online_state,
-            'set_brightness': self._set_brightness,
-            'start_static_animation': self._start_animation,
-            'start_standard_animation': self._start_animation,
-            'start_custom_animation': self._start_animation,
-            'start_special_animation': self._start_animation
-        }
-        
-    async def connect(self):
-        """
-        Establishes a WebSocket connection to the server.
-        """
-        while True:
-            try:
-                uri = f"ws://{self.server_address}:{self.server_port}"
-                async with websockets.connect(uri, ping_interval=None) as websocket:
-                    self.websocket = websocket
-                    LOGGER.info(f"Connected to WebSocket server at {self.server_address}")
-                    await self.send_message({'name': self.client_name})
-                    await self.handle_messages()
-            except Exception as e:
-                LOGGER.error(f"Failed to connect to WebSocket server. Error: {e}")
-                await asyncio.sleep(5) 
-
-    async def send_message(self, message: dict):
-        """
-        Sends a JSON-formatted message to the WebSocket server.
-
-        Args:
-            message (dict): The message to be sent.
-        """
+    async def run(self) -> None:
+        loop = asyncio.get_running_loop()
+        changed = asyncio.Event()
+        self.controller.on_change = lambda: loop.call_soon_threadsafe(changed.set)
         try:
-            await self.websocket.send(json.dumps(message))
-            LOGGER.info(f"Sent message to server: {message}")
-        except Exception as e:
-            LOGGER.error(f"Failed to send message to server: {message}. Error: {e}")
+            while True:
+                try:
+                    async with connect(self.uri) as socket:
+                        await self._serve(socket, changed)
+                    LOGGER.warning("Connection closed: %s %s", socket.close_code, socket.close_reason)
+                except Exception as error:
+                    LOGGER.error("Connection to %s failed: %s", self.uri, error)
+                await asyncio.sleep(self.retry_seconds)
+        finally:
+            self.controller.on_change = None
 
-    async def handle_messages(self):
-        """
-        Continuously handles incoming messages from the WebSocket server.
-        """
-        while True:
-            try:
-                message = await self.websocket.recv()
-                await self.handle_message(message)
-                await asyncio.sleep(.1)
-            except websockets.exceptions.ConnectionClosed:
-                LOGGER.warning("WebSocket connection closed unexpectedly. Reconnecting...")
-                await self.connect()
-
-    async def handle_message(self, message):
-        """
-        Processes a received message from the WebSocket server.
-
-        Args:
-            message (str): The received message.
-        """
+    def execute(self, message: dict) -> dict:
+        error = None
         try:
-            data = json.loads(message)
-            LOGGER.info(f"Message recieved from server: {data}")
-            event = data.get('event')
-            if event == 'command':
-                await self.handle_command(data)
-            elif event == 'request':
-                await self.handle_request(data)
-        except json.JSONDecodeError:
-            LOGGER.error(f"Failed to decode JSON message: {message}")
-
-    async def handle_request(self, request_data):
-        """
-        Handles incoming requests from the server.
-
-        Args:
-            request_data (dict): The request data received from the server.
-        """
-        request_name = request_data.get('request_name')
-        if not request_name:
-            response = RequestResponses.create_error_response(Errors.MISSING_ARGUMENT, 'request_name')
-            await self.send_message(response)
-        else:
-            response = self.dispatch_request(request_name)
-            await self.send_message(response)
-
-    async def handle_command(self, command_data):
-        """
-        Handles incoming commands from the server.
-
-        Args:
-            command_data (dict): The command data received from the server.
-        """
-        # Check if the command has the required keys
-        command_name = command_data.get('command_name')
-        args = command_data.get('data')
-
-        if not command_name:
-            response = CommandResponses.create_error_response(Errors.MISSING_ARGUMENT, "command_name")
-        else:
-            # Dispatch the command to the appropriate handler
-            response = self.dispatch_command(command_name, args)
-
-        await self.send_message(response)
-
-    def dispatch_request(self, request_name):
-        """
-        Dispatches a request to the LED controller.
-
-        Args:
-            request_name (str): The name of the request.
-
-        Returns:
-            dict: The response from the LED controller.
-        """
-        handlers = {
-            'get_online_state': self.led_controller.get_online_state,
-            'get_brightness': self.led_controller.get_brightness
+            self._apply(message.get("command"), message.get("args"))
+        except _UnknownCommand:
+            error = ("unknown_command", "Unknown command")
+        except CatalogueError as exception:
+            error = ("invalid_args", str(exception))
+        except Exception:
+            LOGGER.exception("Command failed")
+            error = ("failed", "The command failed")
+        if error is not None:
+            code, text = error
+            error = {"code": code, "message": text[:MAX_ERROR_LENGTH]}
+            LOGGER.error("Command rejected: %s", error)
+        return {
+            "type": "result",
+            "request_id": message.get("request_id"),
+            "ok": error is None,
+            "error": error,
+            "state": self.controller.state(),
         }
 
+    def _apply(self, command: object, args: object) -> None:
+        if command not in ("set_power", "set_brightness", "start_effect"):
+            raise _UnknownCommand
+        if not isinstance(args, dict):
+            raise CatalogueError("Arguments must be an object")
+        if command == "set_power":
+            self.controller.set_power(args.get("on"))
+        elif command == "set_brightness":
+            self.controller.set_brightness(args.get("brightness"))
+        else:
+            self.controller.start_effect(args.get("effect"), args.get("params"))
+
+    async def _serve(self, socket: ClientConnection, changed: asyncio.Event) -> None:
+        # Cleared before the state is read, so a later change is still pushed.
+        changed.clear()
+        await self._send(socket, {
+            "type": "hello",
+            "protocol": PROTOCOL,
+            "id": self.strip_id,
+            "name": self.name,
+            "state": await asyncio.to_thread(self.controller.state),
+        })
+        LOGGER.info("Connected to %s as %s", self.uri, self.strip_id)
+        pusher = asyncio.create_task(self._push_changes(socket, changed))
         try:
-            # Check if the request name is valid
-            if request_name not in handlers:
-                LOGGER.error('Unknown request: %s', request_name)
-                return RequestResponses.create_error_response(Errors.UNKNOWN_REQUEST)
+            async for raw in socket:
+                message = _parse_command(raw)
+                if message is None:
+                    LOGGER.warning("Ignoring an invalid message from the server")
+                    continue
+                await self._send(socket, await asyncio.to_thread(self.execute, message))
+        finally:
+            pusher.cancel()
+            await asyncio.gather(pusher, return_exceptions=True)
 
-            # Call the appropriate handler and return its response
-            strip_response = handlers[request_name]()
-        except Exception:
-            LOGGER.exception('Request failed: %s', request_name)
-            return RequestResponses.create_error_response(Errors.GENERAL_ERROR)
-
-        LOGGER.info('Request completed successfully')
-        return RequestResponses.create_success_response(Successes.REQUEST_SUCCESS, strip_response)
-
-    def dispatch_command(self, command_name, args):
-        """
-        Dispatches a command to the LED controller.
-
-        Args:
-            command_name (str): The name of the command.
-            args (dict): Arguments for the command.
-
-        Returns:
-            dict: The response from the LED controller.
-        """
+    async def _push_changes(self, socket: ClientConnection, changed: asyncio.Event) -> None:
         try:
-            # Check if the command name is valid
-            if command_name not in self.handlers:
-                LOGGER.error('Unknown command: %s', command_name)
-                return CommandResponses.create_error_response(Errors.UNKNOWN_COMMAND)
-
-            # Call the appropriate handler
-            self.handlers[command_name](**args)
-        except CatalogueError as e:
-            LOGGER.error('Error: %s', e)
-            return CommandResponses.create_error_response(Errors.GENERAL_ERROR, str(e))
+            while True:
+                await changed.wait()
+                changed.clear()
+                # Read now: notifications can arrive out of order.
+                state = await asyncio.to_thread(self.controller.state)
+                await self._send(socket, {"type": "state", "state": state})
+        except ConnectionClosed:
+            pass
         except Exception:
-            LOGGER.exception('Command failed: %s', command_name)
-            return CommandResponses.create_error_response(Errors.GENERAL_ERROR)
+            LOGGER.exception("Could not push the state")
+            # A new hello is the only other way to bring the server up to date.
+            await socket.close()
 
-        LOGGER.info('Request completed successfully')
-        return CommandResponses.create_success_response(Successes.REQUEST_SUCCESS, True)
+    async def _send(self, socket: ClientConnection, message: dict) -> None:
+        await socket.send(json.dumps(message))
 
-    def _set_online_state(self, value):
-        self.led_controller.set_power(value)
 
-    def _set_brightness(self, brightness):
-        self.led_controller.set_brightness(brightness)
-
-    def _start_animation(self, animation_name=None, args=None):
-        self.led_controller.start_effect(animation_name, args)
+def _parse_command(raw: str | bytes) -> dict | None:
+    try:
+        message = json.loads(raw)
+    except (ValueError, RecursionError):
+        return None
+    if not (
+        isinstance(message, dict)
+        and message.get("type") == "command"
+        and isinstance(message.get("request_id"), str)
+    ):
+        return None
+    return message
