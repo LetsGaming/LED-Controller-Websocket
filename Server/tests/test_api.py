@@ -340,3 +340,94 @@ def test_preflight_from_an_unlisted_origin_is_not_allowed(client):
 
     assert preflight(ORIGIN).headers["Access-Control-Allow-Origin"] == ORIGIN
     assert "Access-Control-Allow-Origin" not in preflight("http://evil.example").headers
+
+
+INDEX = b"<!doctype html><title>gui</title>"
+
+
+@pytest.fixture
+def web_dir(tmp_path):
+    web = tmp_path / "web"
+    (web / "assets").mkdir(parents=True)
+    (web / "index.html").write_bytes(INDEX)
+    (web / "assets" / "app.js").write_bytes(b"export {}")
+    (tmp_path / "secret.txt").write_bytes(b"secret")
+    return web
+
+
+@pytest.fixture
+def web_client(hub, web_dir):
+    return server_app.create_app(StripService(hub), [ORIGIN], str(web_dir)).test_client()
+
+
+@pytest.mark.parametrize("path, content", [
+    ("/", INDEX),
+    ("/index.html", INDEX),
+    ("/assets/app.js", b"export {}"),
+])
+def test_web_files_are_served(web_client, path, content):
+    with web_client.get(path) as response:
+        assert (response.status_code, response.data) == (200, content)
+
+
+def test_web_leaves_the_api_unchanged(web_client, hub):
+    assert web_client.get("/led/strips").json == {"data": [strip("a"), strip("b")]}
+    assert_error(web_client.get("/led/all/white"), 405, "method_not_allowed")
+    assert_error(web_client.get("/led/nope"), 404, "not_found")
+    with web_client.get("/favicon.ico") as response:
+        assert response.mimetype == "image/vnd.microsoft.icon"
+    assert hub.sent == []
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
+@pytest.mark.parametrize("path", ["/nope", "/assets", "/assets/nope.js"])
+def test_web_unknown_path_is_404_json(web_client, method, path):
+    assert_error(web_client.open(path, method=method), 404, "not_found")
+
+
+@pytest.mark.parametrize("path", ["/", "/assets/app.js"])
+def test_post_to_a_web_file_is_405_json(web_client, path):
+    response = web_client.post(path)
+
+    assert_error(response, 405, "method_not_allowed")
+    assert "GET" in response.headers["Allow"]
+
+
+@pytest.mark.parametrize("path", [
+    "/../secret.txt",
+    "/assets/../../secret.txt",
+    "/%2e%2e/secret.txt",
+    "/%2e%2e%2fsecret.txt",
+    "/assets/%2e%2e/%2e%2e/secret.txt",
+    "/..%5csecret.txt",
+    "/assets%5c..%5c..%5csecret.txt",
+    "/..\secret.txt",
+    "/%252e%252e%252fsecret.txt",
+])
+def test_web_paths_cannot_escape(web_client, path):
+    assert_error(web_client.get(path), 404, "not_found")
+
+
+@pytest.mark.parametrize("web_dir_name", [None, "missing"])
+def test_without_a_web_dir_there_is_no_web_route(hub, tmp_path, web_dir_name):
+    web = web_dir_name and str(tmp_path / web_dir_name)
+    client = server_app.create_app(StripService(hub), [], web).test_client()
+
+    assert_error(client.get("/"), 404, "not_found")
+    assert_error(client.post("/"), 404, "not_found")
+
+
+@pytest.mark.parametrize("built, status", [(True, 200), (False, 404)])
+def test_main_serves_web_next_to_the_server_if_present(monkeypatch, tmp_path, built, status):
+    if built:
+        (tmp_path / "web").mkdir()
+        (tmp_path / "web" / "index.html").write_bytes(INDEX)
+    Recorder(monkeypatch, tmp_path, None)
+    monkeypatch.setattr(server_app, "ROOT_DIR", str(tmp_path))
+    apps = []
+    monkeypatch.setattr(server_app.Flask, "run", lambda app, host, port: apps.append(app))
+
+    server_app.main()
+
+    with apps[0].test_client().get("/") as response:
+        assert response.status_code == status

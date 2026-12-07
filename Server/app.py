@@ -1,8 +1,10 @@
 import os
 import re
 import sys
+from functools import partial
+from pathlib import Path
 
-from flask import Flask, request, send_file
+from flask import Flask, request, send_file, send_from_directory
 from flask_cors import CORS
 from werkzeug.exceptions import HTTPException
 
@@ -51,7 +53,19 @@ def _favicon():
     return send_file(os.path.join(ROOT_DIR, "favicon.ico"), mimetype="image/vnd.microsoft.icon")
 
 
-def create_app(service: StripService, allowed_origins: list[str]) -> Flask:
+def _add_web_routes(app: Flask, web_dir: str) -> None:
+    # One rule per file: a catch-all rule would turn the 405 of a POST-only API route into a 404.
+    root = Path(web_dir).resolve()
+    for file in root.rglob("*"):
+        if file.is_file():
+            name = file.relative_to(root).as_posix()
+            view = partial(send_from_directory, root, name)
+            app.add_url_rule(f"/{name}", endpoint=f"web:{name}", view_func=view)
+            if name == "index.html":
+                app.add_url_rule("/", endpoint="web:", view_func=view)
+
+
+def create_app(service: StripService, allowed_origins: list[str], web_dir: str | None = None) -> Flask:
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = MAX_BODY_BYTES
     CORS(app, origins=allowed_origins)
@@ -62,6 +76,8 @@ def create_app(service: StripService, allowed_origins: list[str]) -> Flask:
         app.register_error_handler(error_type, _strip_failure)
     app.register_error_handler(HTTPException, _http_failure)
     app.register_error_handler(Exception, _unexpected)
+    if web_dir and os.path.isdir(web_dir):
+        _add_web_routes(app, web_dir)
     return app
 
 
@@ -116,7 +132,7 @@ def main() -> None:
         LOGGER.exception("Could not start the strip hub")
         sys.exit(1)
     try:
-        app = create_app(StripService(hub), _allowed_origins(api))
+        app = create_app(StripService(hub), _allowed_origins(api), os.path.join(ROOT_DIR, "web"))
         app.run(host="0.0.0.0", port=_port(api, DEFAULT_API_PORT))
     finally:
         hub.stop()
