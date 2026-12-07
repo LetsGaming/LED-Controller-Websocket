@@ -401,7 +401,7 @@ def test_post_to_a_web_file_is_405_json(web_client, path):
     "/assets/%2e%2e/%2e%2e/secret.txt",
     "/..%5csecret.txt",
     "/assets%5c..%5c..%5csecret.txt",
-    "/..\secret.txt",
+    "/..\\secret.txt",
     "/%252e%252e%252fsecret.txt",
 ])
 def test_web_paths_cannot_escape(web_client, path):

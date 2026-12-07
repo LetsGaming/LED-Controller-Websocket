@@ -1,3 +1,4 @@
+import mimetypes
 import os
 import re
 import sys
@@ -21,6 +22,9 @@ MAX_PORT = 65535
 MAX_BODY_BYTES = 64 * 1024
 STRIP_STATUS = {"unknown_strip": 404, "strip_timeout": 504, "strip_error": 502}
 HTTP_CODES = {400: "invalid_body", 404: "not_found", 405: "method_not_allowed"}
+
+# The Windows registry can map .js to text/plain, and browsers then refuse the module script.
+mimetypes.add_type("text/javascript", ".js")
 
 
 def _error(status: int, code: str, message: str):
