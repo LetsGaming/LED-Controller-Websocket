@@ -316,6 +316,34 @@ describe('useStrips', () => {
     expect(store.freshness('a')).toBe('fresh')
   })
 
+  it.each([
+    ['single read', async () => {
+      vi.mocked(api.getStrip).mockResolvedValueOnce(strip('a'))
+      await store.refreshOne('a')
+    }],
+    ['command', async () => {
+      vi.mocked(api.setBrightness).mockResolvedValueOnce(strip('a'))
+      await store.setBrightness('a', 7)
+    }],
+  ])('clears server down after a newer successful %s', async (_name, succeed) => {
+    await load(strip('a'))
+    vi.mocked(api.listStrips).mockRejectedValueOnce(unreachable())
+    await store.refresh()
+    await succeed()
+    expect(store.serverDown.value).toBe(false)
+  })
+
+  it('stays server down when the successful read is older than the failed list', async () => {
+    const slow = deferred<Strip>()
+    vi.mocked(api.getStrip).mockReturnValueOnce(slow.promise)
+    const read = store.refreshOne('a')
+    vi.mocked(api.listStrips).mockRejectedValueOnce(unreachable())
+    await store.refresh()
+    slow.resolve(strip('a'))
+    await read
+    expect(store.serverDown.value).toBe(true)
+  })
+
   it('keeps a strip removed when an older command answers after the list', async () => {
     await load(strip('a'))
     const slow = deferred<Strip>()

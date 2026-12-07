@@ -314,6 +314,15 @@ def test_invalid_origin_pattern_is_dropped(monkeypatch, tmp_path, caplog):
     assert any(r.levelno == logging.WARNING and "http://[bad" in r.getMessage() for r in caplog.records)
 
 
+def test_wildcard_origin_allows_every_origin(hub):
+    origins = server_app._allowed_origins({"allowed_origins": ["*"]})
+    client = server_app.create_app(StripService(hub), origins).test_client()
+
+    response = client.get("/led/strips", headers={"Origin": "http://any.example"})
+
+    assert "Access-Control-Allow-Origin" in response.headers
+
+
 def test_oversized_body_is_a_json_error(client, hub):
     body = json.dumps({"on": True, "padding": "x" * 64 * 1024})
 

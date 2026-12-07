@@ -285,6 +285,9 @@ class StripHub:
         )
         if hello.get("type") != "hello" or not identity_fits or not strip_id:
             raise _BadMessage("invalid hello")
+        # The API addresses a strip by its ID as one URL path segment.
+        if "/" in strip_id or strip_id in (".", ".."):
+            raise _BadMessage("invalid strip id")
         connection = _Connection(socket, strip_id, name, _parse_state(hello.get("state")))
         with self._lock:
             replaced = self._connections.get(strip_id)

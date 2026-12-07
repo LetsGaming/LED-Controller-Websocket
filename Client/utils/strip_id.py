@@ -10,6 +10,9 @@ def get_strip_id(channel: int, override: str | None = None) -> str:
     if override not in (None, ""):
         if not isinstance(override, str) or len(override) > MAX_ID_LENGTH:
             raise ValueError(f"websocket.strip_id must be a string of at most {MAX_ID_LENGTH} characters")
+        # The server addresses a strip by its ID as one URL path segment.
+        if "/" in override or override in (".", ".."):
+            raise ValueError('websocket.strip_id must not contain "/" or be "." or ".."')
         return override
     serial = _devicetree_serial() or _cpuinfo_serial() or format(uuid.getnode(), "x")
     return f"{serial}-{channel}".lower()

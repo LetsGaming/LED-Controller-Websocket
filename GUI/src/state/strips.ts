@@ -42,6 +42,7 @@ function claim(id: string, seq: number): boolean {
 
 function answered(seq: number): void {
   answeredSeq = Math.max(answeredSeq, seq)
+  if (seq > listSeq) serverDown.value = false
 }
 
 function markRead(id: string): void {

@@ -232,7 +232,6 @@ def test_reconnect_after_policy_violation_waits(controller):
             done.set_result(None)
         else:
             await socket.close(1008, "invalid hello")
-            times[0] = time.perf_counter()
 
     run_against(controller, session, retry_seconds=0.3)
     # Windows timers can fire one clock tick early.

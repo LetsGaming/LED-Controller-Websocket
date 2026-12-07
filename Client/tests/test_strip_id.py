@@ -49,10 +49,14 @@ def test_serial_from_mac_address(paths, cpuinfo):
     assert get_strip_id(0) == "abcdef012345-0"
 
 
-@pytest.mark.parametrize("override", [7, 0, False, ["desk"], "d" * 129])
+@pytest.mark.parametrize("override", [7, 0, False, ["desk"], "d" * 129, "a/b", "/", ".", ".."])
 def test_invalid_override_is_rejected(override):
     with pytest.raises(ValueError, match="websocket.strip_id"):
         get_strip_id(0, override)
+
+
+def test_override_with_dots_is_kept():
+    assert get_strip_id(0, "...") == "..."
 
 
 def test_override_at_the_length_limit():

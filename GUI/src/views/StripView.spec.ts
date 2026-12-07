@@ -215,6 +215,37 @@ describe('StripView', () => {
     expect(api.startEffect).toHaveBeenLastCalledWith('a', 'blink', { red: 255, green: 147, blue: 41, blinking_speed: 5 })
   })
 
+  const deferred = () => {
+    let reject!: (reason: unknown) => void
+    const promise = new Promise((_done, fail) => (reject = fail))
+    return { promise, reject }
+  }
+
+  it('ignores an older brightness failure while a newer command is on the way', async () => {
+    const first = deferred()
+    api.setBrightness.mockReturnValueOnce(first.promise).mockReturnValueOnce(new Promise(() => {}))
+    const wrapper = await open()
+    await slide(wrapper, strings.brightness, 20)
+    await slide(wrapper, strings.brightness, 80)
+    first.reject(await failure())
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(slider(wrapper).value).toBe('80')
+  })
+
+  it('ignores an older effect failure while a newer effect is on the way', async () => {
+    const first = deferred()
+    api.startEffect.mockReturnValueOnce(first.promise).mockReturnValueOnce(new Promise(() => {}))
+    const wrapper = await open()
+    await press(wrapper, strings.effects)
+    await press(wrapper, 'Blink')
+    await press(wrapper, 'Fade')
+    first.reject(await failure())
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(button(wrapper, 'Fade').attributes('aria-pressed')).toBe('true')
+  })
+
   it('keeps the name and values of a strip that leaves the list', async () => {
     const wrapper = await open()
     api.listStrips.mockResolvedValue([])

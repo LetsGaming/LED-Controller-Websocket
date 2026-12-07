@@ -100,7 +100,7 @@ def test_missing_protocol_is_closed_with_1008(hub, first):
     assert hub.strips() == []
 
 
-@pytest.mark.parametrize("changes", [{"id": ""}, {"id": 1}, {"name": None}, {"state": {"on": True}}])
+@pytest.mark.parametrize("changes", [{"id": "a/b"}, {"id": "."}, {"id": ".."}, {"id": ""}, {"id": 1}, {"name": None}, {"state": {"on": True}}])
 def test_invalid_hello_is_closed(hub, changes):
     client = FakeStrip(hub.port)
     client.say(hello(**changes))

@@ -87,6 +87,9 @@ def _port(section: dict, default: int) -> int:
 
 def _is_pattern(origin: str) -> bool:
     # flask-cors reads an entry with regex characters as a pattern and compiles it at startup.
+    # flask-cors treats "*" as allow all, although it is not a valid pattern.
+    if origin == "*":
+        return True
     try:
         re.compile(origin)
     except re.error:

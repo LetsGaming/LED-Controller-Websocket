@@ -96,9 +96,14 @@ useViewPolling(() => {
   void read()
 })
 
+const latest: Record<Area, number> = { power: 0, brightness: 0, light: 0 }
+
+// A failure counts as success when a newer command of the same area exists, so it changes nothing.
 async function command(area: Area, send: () => Promise<ApiError | null>): Promise<boolean> {
+  const current = ++latest[area]
   error.value = null
   const failure = await send()
+  if (current !== latest[area]) return true
   if (failure) error.value = { area, text: messageFor(failure) }
   return !failure
 }
