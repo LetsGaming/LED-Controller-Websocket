@@ -5,8 +5,10 @@ After=network-online.target
 
 [Service]
 User=root
-WorkingDirectory=/opt/LED-Controller-Websocket/Client
-ExecStart=/opt/LED-Controller-Websocket/.venv/bin/python main.py
+Environment=LED_ROOT=/opt/led-controller
+ExecStartPre=+/usr/local/bin/led-update --recover
+WorkingDirectory=/opt/led-controller/client
+ExecStart=/opt/led-controller/client/.venv/bin/python main.py
 Restart=on-failure
 RestartSec=5
 
