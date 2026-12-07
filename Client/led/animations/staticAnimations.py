@@ -54,7 +54,7 @@ class CustomFill(Animation):
     def _custom_fill(self):
         try:
             if validate_rgb_values(self.red, self.green, self.blue):
-                color = Color(self.red, self.green, self.blue)
+                color = Color(*limit_white(self.strip, self.red, self.green, self.blue))
                 # Calculate the number of pixels to fill based on the percentage
                 num_pixels = int(self.strip.numPixels() * (int(self.percentage) / 100.0))
 
@@ -62,7 +62,6 @@ class CustomFill(Animation):
                 # Fill the strip with the specified color
                 for i in range(num_pixels):
                     set_pixel(self.strip, i, color)
-                    self.strip.show()
 
                 # Turn off remaining pixels
                 for i in range(num_pixels, self.strip.numPixels()):

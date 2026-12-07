@@ -11,6 +11,7 @@ TIME_FORMATS = ("%H:%M", "%H%M", "%I:%M %p")
 SUNSET = "sunset"
 TICK_SECONDS = 60
 REQUEST_TIMEOUT = 10
+CLOCK_TOLERANCE = timedelta(days=1)
 LOCATION_URL = "https://ipinfo.io/json"
 SUNSET_URL = "https://api.sunrise-sunset.org/json?lat={}&lng={}&date={}&formatted=0"
 
@@ -68,7 +69,9 @@ class SunsetProvider:
         moment, on = event
         # Only a newer event counts: without a sunset lookup the newest known event can be an old one.
         applied = _parse_timestamp(self._get_last_event_at())
-        if applied is not None and moment <= applied:
+        if applied is not None and applied - now > CLOCK_TOLERANCE:
+            LOGGER.warning("Ignoring the last schedule event, it is in the future: %s", applied.isoformat())
+        elif applied is not None and moment <= applied:
             return
         LOGGER.info("Schedule: power %s for %s", "on" if on else "off", moment.isoformat())
         self._set_power(on)
@@ -115,7 +118,7 @@ def _parse_time(value: str | None):
     for time_format in TIME_FORMATS:
         try:
             return datetime.strptime(value, time_format).time()
-        except ValueError:
+        except (TypeError, ValueError):
             continue
     LOGGER.error("Invalid time format: %s", value)
     return None

@@ -242,3 +242,55 @@ def test_last_event_at_is_persisted(make_controller, state_path):
     first.set_last_event_at(at(23).isoformat())
     assert load(state_path)["last_event_at"] == at(23).isoformat()
     assert make_controller().get_last_event_at() == at(23).isoformat()
+
+
+def test_stored_time_far_in_the_future_is_ignored(caplog):
+    device = Device(at(23, 1, day=TODAY + timedelta(days=1)).isoformat())
+    device.provider().tick(at(23))
+    assert device.calls == [False]
+    assert device.last_event_at == at(23).isoformat()
+    assert [r for r in caplog.records if r.levelname == "WARNING"]
+
+
+def test_small_backward_clock_step_applies_nothing():
+    device = Device(at(23).isoformat())
+    device.provider().tick(at(22, 59))
+    assert device.calls == []
+
+
+def test_failed_power_on_is_retried_by_the_next_tick(make_controller, monkeypatch):
+    def fail(thread):
+        raise RuntimeError("can't start new thread")
+
+    controller = make_controller()
+    controller.set_power(True)
+    controller.start_effect("rainbow_cycle", None)
+    controller.set_power(False)
+    provider = SunsetProvider(
+        CONFIG, controller.set_power, controller.get_last_event_at, controller.set_last_event_at
+    )
+    with monkeypatch.context() as patch:
+        patch.setattr(threading.Thread, "start", fail)
+        with pytest.raises(RuntimeError):
+            provider.tick(at(18))
+    assert controller.get_online_state() is False
+    provider.tick(at(18, 1))
+    assert controller.get_online_state() is True
+    assert controller.animation_thread.is_alive()
+
+
+@pytest.mark.parametrize("config", [
+    CONFIG | {"time_zone": "Mars/Olympus"},
+    CONFIG | {"time_zone": 5},
+    {key: value for key, value in CONFIG.items() if key != "time_zone"},
+    {key: value for key, value in CONFIG.items() if key != "static_location"},
+])
+def test_bad_config_runs_without_the_schedule(config, make_controller, caplog):
+    assert make_controller(config).sunset_activation_thread is None
+    assert [r for r in caplog.records if r.levelname == "ERROR"]
+
+
+@pytest.mark.parametrize("key", ["turn_on_time", "turn_off_time"])
+def test_numeric_time_is_logged_and_skipped(key, caplog):
+    Device().provider(CONFIG | {key: 2300})
+    assert "Invalid time format: 2300" in caplog.text

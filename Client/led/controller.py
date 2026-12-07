@@ -92,10 +92,17 @@ class LEDController():
 
         self.sunset_activation_thread = None
         if not sunset_config.get("disable_provider", False):
-            provider = SunsetProvider(sunset_config, self.set_power, self.get_last_event_at, self.set_last_event_at)
-            self.sunset_activation_thread = threading.Thread(target=provider.run, daemon=True)
-            self.sunset_activation_thread.start()
+            self._start_schedule(sunset_config)
         LOGGER.info("Started LED-Controller")
+
+    def _start_schedule(self, sunset_config):
+        try:
+            provider = SunsetProvider(sunset_config, self.set_power, self.get_last_event_at, self.set_last_event_at)
+        except Exception:
+            LOGGER.exception("Invalid schedule configuration, running without the schedule")
+            return
+        self.sunset_activation_thread = threading.Thread(target=provider.run, daemon=True)
+        self.sunset_activation_thread.start()
 
     def run_startup_animation(self, brightness):
         self.clear_strip()
@@ -138,11 +145,11 @@ class LEDController():
         with self._lock:
             if on == self._on:
                 return
-            self._on = on
             if not on:
                 self._stop_animation()
             elif self._effect is not None:
                 self._start_animation(self._effect, self._args)
+            self._on = on
             self._save()
         self._notify()
 

@@ -152,3 +152,18 @@ def test_white_is_limited_by_color_not_brightness(name, args, strip, monkeypatch
     frames = run_briefly(monkeypatch, build(name, strip, validate_args(name, args)), shows=100)
     assert max(frame[0] for frame in frames) == utils.utils.Color(161, 161, 161)
     assert strip.getBrightness() == 200
+
+
+@pytest.mark.parametrize("percentage", [0, 50, 100])
+def test_custom_fill_shows_once(strip, monkeypatch, percentage):
+    shows = []
+    monkeypatch.setattr(strip, "show", lambda: shows.append(1))
+    build("custom_fill", strip, validate_args("custom_fill", {"percentage": percentage})).start()
+    assert len(shows) == 1
+
+
+def test_custom_fill_limits_white(strip):
+    strip.setBrightness(254)
+    args = {"red": 255, "green": 255, "blue": 255, "percentage": 100}
+    build("custom_fill", strip, validate_args("custom_fill", args)).start()
+    assert strip.getPixelColor(0) == utils.utils.Color(127, 127, 127)
