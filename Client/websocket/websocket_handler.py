@@ -33,7 +33,7 @@ class WebSocketHandlerClient:
         try:
             while True:
                 try:
-                    async with connect(self.uri) as socket:
+                    async with connect(self.uri, proxy=None) as socket:
                         await self._serve(socket, changed)
                     LOGGER.warning("Connection closed: %s %s", socket.close_code, socket.close_reason)
                 except Exception as error:
@@ -96,6 +96,8 @@ class WebSocketHandlerClient:
                     LOGGER.warning("Ignoring an invalid message from the server")
                     continue
                 await self._send(socket, await asyncio.to_thread(self.execute, message))
+                # The result can hold a state that is older than one already pushed.
+                changed.set()
         finally:
             pusher.cancel()
             await asyncio.gather(pusher, return_exceptions=True)

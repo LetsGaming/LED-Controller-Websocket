@@ -277,3 +277,13 @@ def test_main_exits_if_the_websocket_port_is_busy(monkeypatch, tmp_path, caplog)
 
     assert exit_info.value.code == 1
     assert any(record.levelno == logging.ERROR for record in caplog.records)
+
+
+@pytest.mark.parametrize("path, body, field", [
+    ("/led/all/set_online_state", {"online": "yes"}, "online"),
+    ("/led/strips/a/power", {"on": "yes"}, "on"),
+])
+def test_bad_power_value_names_the_field(client, path, body, field):
+    response = client.post(path, json=body)
+
+    assert response.json["error"]["message"] == f"{field} must be a boolean"

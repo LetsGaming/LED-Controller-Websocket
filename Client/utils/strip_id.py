@@ -2,10 +2,14 @@ import uuid
 
 SERIAL_PATH = "/sys/firmware/devicetree/base/serial-number"
 CPUINFO_PATH = "/proc/cpuinfo"
+# The server rejects a longer ID.
+MAX_ID_LENGTH = 128
 
 
 def get_strip_id(channel: int, override: str | None = None) -> str:
-    if override:
+    if override not in (None, ""):
+        if not isinstance(override, str) or len(override) > MAX_ID_LENGTH:
+            raise ValueError(f"websocket.strip_id must be a string of at most {MAX_ID_LENGTH} characters")
         return override
     serial = _devicetree_serial() or _cpuinfo_serial() or format(uuid.getnode(), "x")
     return f"{serial}-{channel}".lower()

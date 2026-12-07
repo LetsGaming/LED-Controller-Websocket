@@ -30,10 +30,9 @@ async def main(name=None):
 
     strip_config = config["strip"]
     sunset_config = config["sunset_provider"]
-    led_controller = LEDController(strip_config, sunset_config, SAVE_PATH)
-        
     wbs_config = config["websocket"]
     strip_id = get_strip_id(strip_config["LED_CHANNEL"], wbs_config.get("strip_id"))
+    led_controller = LEDController(strip_config, sunset_config, SAVE_PATH)
     uri = f"ws://{wbs_config['server_address']}:{wbs_config['server_port']}"
     wbs_handler = WebSocketHandlerClient(strip_id, name or socket.gethostname(), uri, led_controller)
     await wbs_handler.run()
@@ -48,6 +47,8 @@ if __name__ == "__main__":
     # Create an event loop and run the main coroutine, passing the 'name' argument
     try:
         asyncio.run(main(name=args.name))
+    except KeyboardInterrupt:
+        LOGGER.info("Stopped")
     except Exception:
         LOGGER.exception("Fatal error")
         sys.exit(1)

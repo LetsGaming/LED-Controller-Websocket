@@ -47,7 +47,7 @@ def create_led_blueprint(service: StripService) -> Blueprint:
 
     @led.post("/all/set_online_state")
     def all_power():
-        return {"results": service.all_power(_body().get("online"))}
+        return {"results": service.all_power(_body().get("online"), field="online")}
 
     @led.post("/all/set_brightness")
     def all_brightness():

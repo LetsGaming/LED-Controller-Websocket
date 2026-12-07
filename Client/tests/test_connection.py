@@ -148,9 +148,9 @@ def test_reconnect_waits_and_does_not_recurse(controller, monkeypatch):
     depths, hellos = [], []
     connect = websocket_handler.connect
 
-    def recording_connect(uri):
+    def recording_connect(uri, **kwargs):
         depths.append(len(inspect.stack(0)))
-        return connect(uri)
+        return connect(uri, **kwargs)
 
     monkeypatch.setattr(websocket_handler, "connect", recording_connect)
 
@@ -188,3 +188,69 @@ def test_change_after_reconnect_is_pushed(controller):
         done.set_result(await receive(socket))
 
     assert run_against(controller, session)["state"]["on"] is True
+
+
+def test_system_proxy_is_not_used(controller, monkeypatch):
+    for variable in ("no_proxy", "NO_PROXY"):
+        monkeypatch.delenv(variable, raising=False)
+    for variable in ("ws_proxy", "http_proxy"):
+        monkeypatch.setenv(variable, "http://127.0.0.1:1")
+
+    async def session(socket, done):
+        done.set_result((await receive(socket))["type"])
+
+    assert run_against(controller, session) == "hello"
+
+
+def test_state_is_pushed_after_a_result(controller, monkeypatch):
+    execute = WebSocketHandlerClient.execute
+
+    def change_before_the_result_is_sent(self, message):
+        result = execute(self, message)
+        controller.set_power(True)
+        time.sleep(0.2)
+        return result
+
+    monkeypatch.setattr(WebSocketHandlerClient, "execute", change_before_the_result_is_sent)
+
+    async def session(socket, done):
+        await receive(socket)
+        await socket.send(json.dumps(command("set_power", {"on": False})))
+        await receive_type(socket, "result")
+        done.set_result(await receive(socket))
+
+    assert run_against(controller, session)["state"]["on"] is True
+
+
+def test_reconnect_after_policy_violation_waits(controller):
+    times = []
+
+    async def session(socket, done):
+        await receive(socket)
+        times.append(time.perf_counter())
+        if len(times) == 2:
+            done.set_result(None)
+        else:
+            await socket.close(1008, "invalid hello")
+            times[0] = time.perf_counter()
+
+    run_against(controller, session, retry_seconds=0.3)
+    # Windows timers can fire one clock tick early.
+    assert times[1] - times[0] >= 0.28
+
+
+def test_change_during_the_retry_wait_is_in_the_next_hello(controller):
+    hellos = []
+
+    async def session(socket, done):
+        hellos.append(await receive(socket))
+        if len(hellos) == 2:
+            done.set_result(None)
+            return
+        await socket.close()
+        await asyncio.sleep(0.1)
+        assert len(hellos) == 1
+        await asyncio.to_thread(controller.set_brightness, 11)
+
+    run_against(controller, session, retry_seconds=0.5)
+    assert [hello["state"]["brightness"] == 11 for hello in hellos] == [False, True]

@@ -11,9 +11,9 @@ ERROR_CODES = {UnknownStrip: "unknown_strip", StripTimeout: "strip_timeout", Str
 Dicts = list[dict]
 
 
-def _power_args(on: object) -> dict:
+def _power_args(on: object, field: str = "on") -> dict:
     if type(on) is not bool:
-        raise CatalogueError("on must be a boolean")
+        raise CatalogueError(f"{field} must be a boolean")
     return {"on": on}
 
 
@@ -69,8 +69,8 @@ class StripService:
     def effects(self) -> Dicts:
         return [asdict(effect) for effect in EFFECTS.values()]
 
-    def all_power(self, on: bool) -> Dicts:
-        return self._send_all("set_power", _power_args(on))
+    def all_power(self, on: bool, field: str = "on") -> Dicts:
+        return self._send_all("set_power", _power_args(on, field))
 
     def all_brightness(self, brightness: int) -> Dicts:
         return self._send_all("set_brightness", _brightness_args(brightness))
