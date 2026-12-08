@@ -30,7 +30,7 @@ def discovery_payload(strip: dict, base_topic: str, version: str) -> dict:
     light = {
         "platform": "light",
         "unique_id": unique_id,
-        "default_entity_id": f"light.led_{safe_id}",
+        "default_entity_id": f"light.led_{safe_id.lower().replace('-', '_')}",
         "name": None,
         "schema": "json",
         "brightness": True,

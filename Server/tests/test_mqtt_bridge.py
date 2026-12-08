@@ -1,0 +1,280 @@
+import json
+import logging
+import socket
+import threading
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from service.mqtt_bridge import MqttBridge, MqttSettings
+from websocket.strip_hub import StripTimeout, UnknownStrip
+
+STATE = {"on": True, "brightness": 128, "rgb_color": [1, 2, 3], "effect": None, "params": {}}
+SERVER = "ledctl/server/availability"
+
+
+def strip(strip_id, state=STATE):
+    return {"id": strip_id, "name": strip_id.upper(), "state": state}
+
+
+class FakeClient:
+    def __init__(self):
+        self.calls = []
+        self.published = []
+
+    def will_set(self, topic, payload, qos=0, retain=False):
+        self.calls.append(("will", topic, payload, retain))
+
+    def username_pw_set(self, username, password):
+        self.calls.append(("login", username, password))
+
+    def connect_async(self, host, port):
+        self.calls.append(("connect", host, port))
+
+    def loop_start(self):
+        self.calls.append(("loop_start",))
+
+    def publish(self, topic, payload=None, qos=0, retain=False):
+        self.published.append((topic, payload, retain))
+
+    def subscribe(self, topics):
+        self.calls.append(("subscribe", [topic for topic, _ in topics]))
+
+    def disconnect(self):
+        self.calls.append(("disconnect",))
+
+    def loop_stop(self):
+        self.calls.append(("loop_stop",))
+
+
+class FakeHub:
+    def __init__(self, *strips):
+        self.connected = {item["id"]: item for item in strips}
+        self.listeners = []
+
+    def subscribe(self, listener):
+        self.listeners.append(listener)
+
+    def strips(self):
+        return list(self.connected.values())
+
+    def get(self, strip_id):
+        return self.connected.get(strip_id)
+
+    def emit(self, event, item):
+        for listener in self.listeners:
+            listener(event, item)
+
+
+class FakeService:
+    def __init__(self, hub):
+        self.hub = hub
+        self.calls = []
+        self.threads = []
+        self.behaviour = {}
+
+    def get(self, strip_id):
+        item = self.hub.get(strip_id)
+        if item is None:
+            raise UnknownStrip(strip_id)
+        return item
+
+    def _call(self, method, strip_id, *args):
+        self.threads.append(threading.current_thread())
+        self.behaviour.get(strip_id, lambda: None)()
+        self.calls.append((method, strip_id, *args))
+
+    def set_power(self, strip_id, on):
+        self._call("set_power", strip_id, on)
+
+    def set_brightness(self, strip_id, brightness):
+        self._call("set_brightness", strip_id, brightness)
+
+    def start_effect(self, strip_id, effect, params, brightness=None):
+        self._call("start_effect", strip_id, effect, params, brightness)
+
+
+@pytest.fixture
+def setup():
+    hub = FakeHub(strip("a"), strip("b"))
+    client, service = FakeClient(), FakeService(hub)
+    bridge = MqttBridge(hub, service, MqttSettings(host="broker"), "1.0", client)
+    bridge.start()
+    yield SimpleNamespace(hub=hub, client=client, service=service, bridge=bridge)
+    bridge.stop()
+
+
+def connect(client, failure=False):
+    client.on_connect(client, None, None, SimpleNamespace(is_failure=failure), None)
+
+
+def receive(client, topic, payload, retain=False):
+    client.on_message(client, None, SimpleNamespace(topic=topic, payload=payload, retain=retain))
+
+
+def wait_for(condition):
+    deadline = time.monotonic() + 2
+    while not condition():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.005)
+
+
+def test_start_sets_the_will_before_connecting(setup):
+    assert setup.client.calls == [
+        ("will", SERVER, "offline", True), ("connect", "broker", 1883), ("loop_start",)
+    ]
+
+
+def test_login_only_with_a_username():
+    client, hub = FakeClient(), FakeHub()
+    bridge = MqttBridge(hub, FakeService(hub), MqttSettings(host="h", username="u", password="p"), client=client)
+    bridge.start()
+    bridge.stop()
+
+    assert ("login", "u", "p") in client.calls
+
+
+def assert_full_publish(published):
+    assert published[0] == (SERVER, "online", True)
+    assert all(retain for _, _, retain in published)
+    assert [topic for topic, _, _ in published[1:]] == [
+        topic
+        for item in ("a", "b")
+        for topic in (
+            f"homeassistant/device/ledctl_{item}/config",
+            f"ledctl/{item}/availability",
+            f"ledctl/{item}/state",
+        )
+    ]
+    assert json.loads(published[1][1])["origin"]["sw_version"] == "1.0"
+    assert published[2][1] == "online"
+    assert json.loads(published[3][1])["state"] == "ON"
+
+
+def test_connect_publishes_everything_and_subscribes(setup):
+    connect(setup.client)
+
+    assert_full_publish(setup.client.published)
+    assert setup.client.calls[-1] == (
+        "subscribe", ["ledctl/+/set", "ledctl/+/availability", "homeassistant/status"]
+    )
+
+
+def test_refused_connection_is_logged_without_credentials(caplog):
+    client, hub = FakeClient(), FakeHub()
+    settings = MqttSettings(host="h", username="someone", password="hunter2")
+    bridge = MqttBridge(hub, FakeService(hub), settings, client=client)
+    bridge.start()
+
+    connect(client, failure=True)
+    bridge.stop()
+
+    assert client.published == [(SERVER, "offline", True)]
+    assert any(record.levelno == logging.WARNING for record in caplog.records)
+    assert "hunter2" not in caplog.text and "someone" not in caplog.text
+
+
+def test_home_assistant_birth_republishes(setup):
+    receive(setup.client, "homeassistant/status", b"offline")
+    assert setup.client.published == []
+
+    receive(setup.client, "homeassistant/status", b"online")
+    assert_full_publish(setup.client.published)
+
+
+@pytest.mark.parametrize("event, topics", [
+    ("connected", ["homeassistant/device/ledctl_a/config", "ledctl/a/availability", "ledctl/a/state"]),
+    ("changed", ["ledctl/a/state"]),
+    ("disconnected", ["ledctl/a/availability"]),
+])
+def test_hub_events(setup, event, topics):
+    setup.hub.emit(event, strip("a"))
+
+    assert [topic for topic, _, _ in setup.client.published] == topics
+    if event == "disconnected":
+        assert setup.client.published == [("ledctl/a/availability", "offline", True)]
+
+
+def test_stale_availability_is_corrected(setup):
+    receive(setup.client, "ledctl/gone/availability", b"online", retain=True)
+    receive(setup.client, SERVER, b"online", retain=True)
+    receive(setup.client, "ledctl/a/availability", b"online", retain=True)
+    receive(setup.client, "ledctl/other/availability", b"offline", retain=True)
+
+    assert setup.client.published == [("ledctl/gone/availability", "offline", True)]
+
+
+def test_set_calls_the_service_off_the_calling_thread(setup):
+    receive(setup.client, "ledctl/a/set", b'{"state": "ON", "brightness": 9}')
+
+    wait_for(lambda: setup.service.calls)
+    assert setup.service.calls == [("set_brightness", "a", 9)]
+    assert setup.service.threads[0] is not threading.current_thread()
+
+
+def test_retained_and_unknown_set_do_nothing(setup):
+    receive(setup.client, "ledctl/a/set", b'{"state": "OFF"}', retain=True)
+    receive(setup.client, "ledctl/gone/set", b'{"state": "OFF"}')
+    receive(setup.client, "ledctl/a/set", b'{"state": "ON"}')
+
+    wait_for(lambda: setup.service.calls)
+    assert setup.service.calls == [("set_power", "a", True)]
+    assert setup.client.published == []
+
+
+def _time_out():
+    raise StripTimeout("slow")
+
+
+@pytest.mark.parametrize("payload", [b"{", b"\xff", b"[]", b'{"state": "OFF"}'])
+def test_failed_command_republishes_the_state(setup, payload):
+    setup.service.behaviour["a"] = _time_out
+    receive(setup.client, "ledctl/a/set", payload)
+    wait_for(lambda: setup.client.published)
+    assert [topic for topic, _, _ in setup.client.published] == ["ledctl/a/state"]
+
+    setup.service.behaviour.clear()
+    receive(setup.client, "ledctl/a/set", b'{"state": "ON"}')
+    wait_for(lambda: setup.service.calls)
+    assert setup.service.calls == [("set_power", "a", True)]
+
+
+def test_slow_strip_does_not_delay_another(setup):
+    release = threading.Event()
+    setup.service.behaviour["a"] = lambda: release.wait(1)
+    receive(setup.client, "ledctl/a/set", b'{"state": "OFF"}')
+    receive(setup.client, "ledctl/b/set", b'{"state": "OFF"}')
+
+    wait_for(lambda: setup.service.calls)
+    assert setup.service.calls == [("set_power", "b", False)]
+    release.set()
+
+
+def test_stop_publishes_offline_last(setup):
+    setup.bridge.stop()
+    setup.hub.emit("disconnected", strip("a"))
+    connect(setup.client)
+
+    assert setup.client.published == [(SERVER, "offline", True)]
+    assert setup.client.calls[-2:] == [("disconnect",), ("loop_stop",)]
+
+
+def test_unreachable_broker_does_not_block(caplog):
+    with socket.socket() as unused:
+        unused.bind(("127.0.0.1", 0))
+        port = unused.getsockname()[1]
+    hub = FakeHub()
+    bridge = MqttBridge(hub, FakeService(hub), MqttSettings(host="127.0.0.1", port=port))
+
+    started = time.monotonic()
+    bridge.start()
+    assert time.monotonic() - started < 1
+
+    # Windows takes about 2 s to refuse a connection.
+    deadline = time.monotonic() + 10
+    while "failed" not in caplog.text and time.monotonic() < deadline:
+        time.sleep(0.05)
+    bridge.stop()
+    # The reason is the OSError text, which the OS translates.
+    assert "failed: [" in caplog.text

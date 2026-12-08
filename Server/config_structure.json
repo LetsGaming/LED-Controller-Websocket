@@ -7,5 +7,13 @@
   },
   "websocket": {
     "port": 8888
+  },
+  "mqtt": {
+    "host": "",
+    "port": 1883,
+    "username": "",
+    "password": "",
+    "base_topic": "ledctl",
+    "discovery_prefix": "homeassistant"
   }
 }
