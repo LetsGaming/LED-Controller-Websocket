@@ -138,8 +138,7 @@ describe('StripView', () => {
   it('starts an effect without values and sends only what changed', async () => {
     const wrapper = await open()
     await press(wrapper, strings.effects)
-    expect(wrapper.text()).not.toContain('Custom Color')
-    expect(wrapper.findAll('.effect').map((item) => item.text())).toEqual(['Blink', 'Fade', 'Custom Rainbow Cycle'])
+    expect(wrapper.findAll('.effect').map((item) => item.text())).toEqual(['Blink', 'Fade', 'Custom Colors'])
     await press(wrapper, 'Blink')
     expect(api.startEffect).toHaveBeenLastCalledWith('a', 'blink', {})
     await slide(wrapper, 'Speed', 12)
