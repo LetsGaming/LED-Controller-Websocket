@@ -385,7 +385,10 @@ cat >"$work/userstubs/useradd" <<'FAKE'
 echo "useradd $*" >>"$FAKE_STATE/calls"
 [[ -z ${FAKE_USERADD_FAIL:-} ]]
 FAKE
-printf '#!/usr/bin/env bash\n' >"$work/userstubs/chown"
+cat >"$work/userstubs/chown" <<'FAKE'
+#!/usr/bin/env bash
+echo "chown $*" >>"$FAKE_STATE/calls"
+FAKE
 chmod +x "$work/userstubs/"*
 fresh
 installer server || fail "install"
@@ -400,6 +403,44 @@ FAKE_GROUP=1 LED_SKIP_USER=0 PATH=$work/userstubs:$PATH update || fail "update w
 grep -q "^useradd .*--gid led .*led$" "$FAKE_STATE/calls" || fail "existing group not used"
 [[ $(grep -n -m1 "^useradd" "$FAKE_STATE/calls" | cut -d: -f1) -lt \
   $(grep -n -m1 "^stop" "$FAKE_STATE/calls" | cut -d: -f1) ]] || fail "useradd after the stop"
+grep -qx "chown root:led $server/config.json" "$FAKE_STATE/calls" || fail "config.json not owned by root:led"
+
+# Git Bash on NTFS ignores chmod.
+touch "$work/probe"
+chmod 640 "$work/probe"
+modes_work=0
+[[ $(stat -c %a "$work/probe") != 640 ]] || modes_work=1
+
+assert_mode() {
+  ((!modes_work)) || [[ $(stat -c %a "$server/config.json") == "$1" ]] || fail "$2"
+}
+
+echo "the server config is closed to other users"
+((modes_work)) || echo "  (no file modes here: mode checks skipped)"
+fresh
+installer server --no-service || fail "install without services"
+assert_mode 644 "--no-service changed the mode of config.json"
+installer server || fail "install"
+assert_mode 640 "config.json of a current version is not 640"
+echo mine >"$server/config.json"
+chmod 644 "$server/config.json"
+update --version v2.0.0 || fail "update"
+assert_mode 640 "config.json is not 640 after an update"
+[[ $(cat "$server/config.json") == mine ]] || fail "config.json changed"
+chmod 644 "$server/config.json"
+update --version v1.0.0 --no-service || fail "update without services"
+assert_mode 644 "--no-service changed the mode of config.json"
+fresh
+installer server || fail "first install with services"
+assert_mode 640 "new config.json is not 640"
+mv "$server/config.json" "$work/elsewhere.json"
+ln -s "$work/elsewhere.json" "$server/config.json" 2>/dev/null || true
+if [[ -L $server/config.json ]]; then
+  if update; then fail "a symlinked config.json was accepted"; fi
+  grep -q "config.json is a symlink" "$work/log" || fail "wrong error for a symlinked config.json"
+else
+  echo "  (no symlinks here: symlink check skipped)"
+fi
 
 echo "--rollback restores only what the last update changed"
 fresh

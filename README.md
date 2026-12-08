@@ -1,6 +1,6 @@
 # LED Controller
 
-Control WS281x LED strips on Raspberry Pis from a web GUI on your local network.
+Control WS281x LED strips on Raspberry Pis from a web GUI on your local network. The server can also publish the strips to [Home Assistant](docs/home-assistant.md) over MQTT.
 
 | Folder | Part | Runs on |
 |---|---|---|

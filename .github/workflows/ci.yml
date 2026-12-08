@@ -23,8 +23,9 @@ jobs:
       - run: ruff check .
       - run: pytest Client/tests
       - run: pytest tests/e2e
+      - run: sudo apt-get update && sudo apt-get install -y mosquitto
       - if: hashFiles('Server/tests/**/*.py') != ''
-        run: pytest Server/tests
+        run: pytest -v -rs Server/tests
 
   gui:
     runs-on: ubuntu-latest
@@ -75,6 +76,7 @@ jobs:
           check() {
             systemctl is-active led-server
             [[ $(cat /opt/led-controller/server/VERSION) == "$1" ]]
+            [[ $(stat -c '%a %U %G' /opt/led-controller/server/config.json) == "640 root led" ]]
             curl -fsS --retry 30 --retry-delay 1 --retry-connrefused -o index.html http://localhost:5000/
             grep -q 'id="app"' index.html
             curl -fsS http://localhost:5000/led/strips | grep -q '"data"'
