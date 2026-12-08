@@ -89,7 +89,9 @@ def test_get_strip(client):
     ("brightness", {"brightness": 0}, "set_brightness", {"brightness": 0}),
     ("effect", {"effect": "white"}, "start_effect", {"effect": "white", "params": {}}),
     ("effect", {"effect": "blink", "params": {"red": 1}}, "start_effect",
-     {"effect": "blink", "params": {"red": 1, "green": 147, "blue": 41, "blinking_speed": 2}}),
+     {"effect": "blink", "params": {"red": 1}}),
+    ("effect", {"effect": "blink", "brightness": 5}, "start_effect",
+     {"effect": "blink", "params": {}, "brightness": 5}),
 ])
 def test_strip_commands(client, hub, path, body, command, args):
     response = client.post(f"/led/strips/a/{path}", json=body)

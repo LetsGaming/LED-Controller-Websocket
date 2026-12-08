@@ -1,7 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 
-from api.catalogue import CHANNEL_MAX, EFFECTS, CatalogueError, validate_args
+from api.catalogue import CHANNEL_MAX, EFFECTS, CatalogueError, validate_given
 from utils.logger import LOGGER
 from websocket.strip_hub import StripError, StripHub, StripTimeout, UnknownStrip
 
@@ -24,8 +24,10 @@ def _brightness_args(brightness: object) -> dict:
     return {"brightness": brightness}
 
 
-def _effect_args(effect: str, params: dict | None) -> dict:
-    return {"effect": effect, "params": validate_args(effect, params)}
+def _effect_args(effect: str, params: dict | None, brightness: int | None = None) -> dict:
+    # The strip fills in omitted params from its memory, so defaults must not be sent.
+    args = {"effect": effect, "params": validate_given(effect, params)}
+    return args if brightness is None else args | _brightness_args(brightness)
 
 
 def error_message(error: Exception) -> str:
@@ -63,8 +65,8 @@ class StripService:
     def set_brightness(self, strip_id: str, brightness: int) -> dict:
         return self._hub.send(strip_id, "set_brightness", _brightness_args(brightness))
 
-    def start_effect(self, strip_id: str, effect: str, params: dict | None) -> dict:
-        return self._hub.send(strip_id, "start_effect", _effect_args(effect, params))
+    def start_effect(self, strip_id: str, effect: str, params: dict | None, brightness: int | None = None) -> dict:
+        return self._hub.send(strip_id, "start_effect", _effect_args(effect, params, brightness))
 
     def effects(self) -> Dicts:
         return [asdict(effect) for effect in EFFECTS.values()]

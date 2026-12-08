@@ -91,6 +91,11 @@ def validate_args(effect: str, args: dict | None) -> dict:
     return complete
 
 
+def validate_given(effect: str, args: dict | None) -> dict:
+    complete = validate_args(effect, args)
+    return {name: complete[name] for name in args or {}}
+
+
 def _validate_int(name: str, value: object, minimum: int, maximum: int) -> int:
     # bool is a subclass of int, so isinstance() would accept it.
     if type(value) is not int or not minimum <= value <= maximum:
