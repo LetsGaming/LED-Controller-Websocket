@@ -486,3 +486,9 @@ def test_main_runs_the_bridge_inside_the_hub(monkeypatch, tmp_path, caplog, fail
     stopped = [] if fails else [("bridge stop",)]
     assert recorder.calls == [("hub", 8888), ("bridge", "v9"), ("api", 5000), *stopped, ("stop",)]
     assert any(r.levelno == logging.ERROR for r in caplog.records) == fails
+
+
+@pytest.mark.parametrize("host", ["a..b", "x" * 64])
+def test_mqtt_is_off_for_an_unusable_host(caplog, host):
+    assert server_app._mqtt_settings({"mqtt": {"host": host}}) is None
+    assert any(r.levelno == logging.WARNING and "host" in r.getMessage() for r in caplog.records)
