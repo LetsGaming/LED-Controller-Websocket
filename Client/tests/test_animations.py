@@ -155,6 +155,21 @@ def test_restarted_strobe_waits_for_the_rest_of_the_second(strip, monkeypatch):
     assert sum(value for _, value in events[:first_flash]) == pytest.approx(0.75)
 
 
+def test_strobe_counts_the_second_from_the_first_lit_frame(strip, monkeypatch):
+    clock = [100.0]
+    animation = Strobe(strip, 1, 2, 3)
+
+    def show():
+        clock[0] += 0.01
+        animation.stopAnimation = True
+
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(strip, "show", show)
+    animation.start()
+    assert Strobe._last_cycle == pytest.approx(100.01)
+
+
 @pytest.mark.parametrize("delay", [0.02, 0.5])
 def test_strobe_stops_quickly(strip, delay):
     animation = Strobe(strip, 1, 2, 3)

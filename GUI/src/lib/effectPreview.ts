@@ -119,7 +119,7 @@ const PREVIEWS = new Map<string, Preview>(
     color_wipe: {
       group: 'Moving',
       name: 'Color Wipe',
-      description: 'The colour fills the strip pixel by pixel, then clears it the same way.',
+      description: 'The color fills the strip pixel by pixel, then clears it the same way.',
       color: 'one',
       draw: (t, p) => {
         const step = steps(t, 20) % (2 * N)
@@ -129,7 +129,7 @@ const PREVIEWS = new Map<string, Preview>(
     random_bounce: {
       group: 'Moving',
       name: 'Random Bounce',
-      description: 'A dot in a random colour bounces from end to end.',
+      description: 'A dot in a random color bounces from end to end.',
       color: 'none',
       draw: (t) => {
         const [head, direction] = bounce(steps(t, 20))
@@ -163,7 +163,7 @@ const PREVIEWS = new Map<string, Preview>(
     yoyo_theater: {
       group: 'Moving',
       name: 'Yoyo',
-      description: 'A point runs out and back and trails light behind it.',
+      description: 'A point runs out and back, and the strip is lit from the start up to it.',
       color: 'one',
       draw: yoyo,
     },
@@ -177,14 +177,14 @@ const PREVIEWS = new Map<string, Preview>(
     breathing_effect: {
       group: 'Pulsing',
       name: 'Breathing',
-      description: 'The colour slowly brightens and dims.',
+      description: 'The color slowly brightens and dims.',
       color: 'one',
       draw: (t, p) => fill(scale(own(p), 1 - Math.abs((t % 4) / 2 - 1))),
     },
     fade: {
       group: 'Pulsing',
       name: 'Fade',
-      description: 'The strip blends from one colour to another and back.',
+      description: 'The strip blends from one color to another and back.',
       color: 'two',
       draw: fade,
     },
@@ -228,7 +228,7 @@ const PREVIEWS = new Map<string, Preview>(
     custom_rainbow_cycle: {
       group: 'Rainbow',
       name: 'Custom Colors',
-      description: 'Your own list of colours flows along the strip.',
+      description: 'Your own list of colors flows along the strip.',
       color: 'list',
       draw: (t, p) => cycle(t, (position) => customWheel(position, p.colors as Rgb[])),
     },
@@ -242,7 +242,7 @@ const PREVIEWS = new Map<string, Preview>(
     theater_chase_rainbow: {
       group: 'Rainbow',
       name: 'Theater Chase',
-      description: 'Every third pixel is lit, steps along and changes colour.',
+      description: 'Every third pixel is lit, steps along and changes color.',
       color: 'none',
       draw: (t) => theaterChase(t, (base, round) => wheel((base * 8 + round * 16) % 255)),
     },
