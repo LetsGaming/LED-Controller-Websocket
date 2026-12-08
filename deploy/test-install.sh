@@ -374,7 +374,8 @@ echo "the service user is created before the service stops"
 mkdir "$work/userstubs"
 cat >"$work/userstubs/id" <<'FAKE'
 #!/usr/bin/env bash
-exit 1
+[[ -n ${FAKE_USER_GROUPS:-} ]] || exit 1
+echo "$FAKE_USER_GROUPS"
 FAKE
 cat >"$work/userstubs/getent" <<'FAKE'
 #!/usr/bin/env bash
@@ -388,6 +389,7 @@ FAKE
 cat >"$work/userstubs/chown" <<'FAKE'
 #!/usr/bin/env bash
 echo "chown $*" >>"$FAKE_STATE/calls"
+[[ -z ${FAKE_CHOWN_FAIL:-} ]]
 FAKE
 chmod +x "$work/userstubs/"*
 fresh
@@ -433,11 +435,62 @@ assert_mode 644 "--no-service changed the mode of config.json"
 fresh
 installer server || fail "first install with services"
 assert_mode 640 "new config.json is not 640"
+
+# Runs the installer with a service user that is in the given groups.
+as_user() {
+  local groups=$1
+  shift
+  FAKE_USER_GROUPS=$groups FAKE_GROUP=1 LED_SKIP_USER=0 PATH=$work/userstubs:$PATH "$@"
+}
+
+assert_refused() {
+  : >"$FAKE_STATE/calls"
+  if "${@:2}"; then fail "$1 was accepted"; fi
+  assert_version "$server" v2.0.0
+  ! grep -q "^stop " "$FAKE_STATE/calls" || fail "$1: service stopped"
+}
+
+echo "--recover protects the config and never fails"
+fresh
+installer server || fail "install"
+chmod 644 "$server/config.json"
+: >"$FAKE_STATE/calls"
+update --recover --no-service || fail "recover without services"
+assert_mode 644 "--recover --no-service changed the mode"
+as_user "" update --recover || fail "recover without a service user"
+assert_mode 644 "--recover without a service user changed the mode"
+as_user users update --recover || fail "recover with a user outside the group"
+assert_mode 644 "--recover closed the config to the service user"
+! grep -q "^chown " "$FAKE_STATE/calls" || fail "owner changed without a usable service user"
+FAKE_CHOWN_FAIL=1 as_user led update --recover || fail "a failed chown stops the service start"
+grep -q "warning:" "$work/log" || fail "no warning for a failed chown"
+assert_mode 644 "mode changed after a failed chown"
+: >"$FAKE_STATE/calls"
+as_user "users led" update --recover || fail "recover"
+grep -qx "chown root:led $server/config.json" "$FAKE_STATE/calls" || fail "--recover does not set the owner"
+assert_mode 640 "--recover does not set the mode"
+chmod 644 "$server/config.json"
+: >"$FAKE_STATE/calls"
+update --recover || fail "recover with LED_SKIP_USER"
+! grep -q "^chown " "$FAKE_STATE/calls" || fail "LED_SKIP_USER ignored"
+assert_mode 640 "--recover with LED_SKIP_USER does not set the mode"
+
+echo "a config or user that cannot work stops the run before it changes anything"
+fresh
+installer server || fail "install"
+update --version v2.0.0 || fail "update"
+echo active >"$FAKE_STATE/server"
+assert_refused "an update with a user outside the group" as_user users update --version v1.0.0
+grep -q "not in group led" "$work/log" || fail "wrong error for a user outside the group"
+assert_refused "a rollback with a user outside the group" as_user users update --rollback
 mv "$server/config.json" "$work/elsewhere.json"
 ln -s "$work/elsewhere.json" "$server/config.json" 2>/dev/null || true
 if [[ -L $server/config.json ]]; then
-  if update; then fail "a symlinked config.json was accepted"; fi
+  assert_refused "an update with a symlinked config.json" update --version v1.0.0
   grep -q "config.json is a symlink" "$work/log" || fail "wrong error for a symlinked config.json"
+  assert_refused "a rollback with a symlinked config.json" update --rollback
+  update --recover || fail "a symlinked config.json stops the service start"
+  grep -q "warning:.*symlink" "$work/log" || fail "no warning for a symlinked config.json"
 else
   echo "  (no symlinks here: symlink check skipped)"
 fi

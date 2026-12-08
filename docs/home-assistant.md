@@ -44,7 +44,9 @@ The MQTT connection is not encrypted. The password crosses the network as plain 
 
 The strips appear under the MQTT integration. If they do not, read the log with `journalctl -u led-server`.
 
-The file contains the password. The installer sets it to owner `root`, group `led`, mode `640`. Keep these values when you edit or replace the file:
+The file contains the password. In a release install with services, the installer and each start of the service set it to owner `root`, group `led`, mode `640`. After an update from 2.0.0, the file can be readable by other users until the service starts, so do step 3 immediately.
+
+Keep these values when you edit or replace the file:
 
 ```bash
 sudo chown root:led /opt/led-controller/server/config.json

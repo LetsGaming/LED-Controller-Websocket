@@ -40,11 +40,11 @@ The installer creates `config.json` from `config_structure.json`. In a clone, co
 | `mqtt.base_topic` | `ledctl` | first part of the strip topics. Different for each server on one broker |
 | `mqtt.discovery_prefix` | `homeassistant` | discovery prefix of Home Assistant |
 
+Without `config.json`, or with an invalid value, the server logs a warning and uses the default. With the default `allowed_origins`, a browser GUI on another origin cannot call the API. The GUI that the server serves needs no entry.
+
 A topic value must not be empty, contain `+` or `#`, or start or end with `/`.
 
-A release install keeps `config.json` as `root:led` with mode `640`, because it can contain the broker password.
-
-Without `config.json`, or with an invalid value, the server logs a warning and uses the default. With the default `allowed_origins`, a browser GUI on another origin cannot call the API. The GUI that the server serves needs no entry.
+A release install with services keeps `config.json` as `root:led` with mode `640`, because it can contain the broker password.
 
 ## API
 
