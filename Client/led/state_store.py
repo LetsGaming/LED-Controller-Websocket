@@ -66,6 +66,8 @@ def _parse(data: object) -> dict:
         and isinstance(state["last_event_at"], (str, type(None)))
     ):
         raise ValueError("The state has a wrong field")
+    memory = data.get("memory")
+    state["memory"] = memory if isinstance(memory, dict) else {}
     return state
 
 

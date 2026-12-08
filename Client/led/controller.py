@@ -64,6 +64,11 @@ EFFECT_CLASSES: dict[str, type] = {
 STATIC_EFFECTS = frozenset({"white", "custom_color", "custom_fill"})
 
 
+def _check_brightness(value: object) -> None:
+    if type(value) is not int or not 0 <= value <= MAX_BRIGHTNESS:
+        raise CatalogueError(f"brightness must be an integer from 0 to {MAX_BRIGHTNESS}")
+
+
 class LEDController():
     def __init__(self, strip_config, sunset_config, state_path: str):
         strip_config = {**strip_config, "LED_BRIGHTNESS": clamp_channel(strip_config["LED_BRIGHTNESS"])}
@@ -79,6 +84,7 @@ class LEDController():
         self._brightness = strip_config["LED_BRIGHTNESS"]
         self._effect = None
         self._args = {}
+        self._memory = {}
         self._last_event_at = None
         self._animation = None
         self.animation_thread = None
@@ -126,12 +132,26 @@ class LEDController():
             self.strip.setPixelColor(i, dark)
         self.strip.show()
 
-    def start_effect(self, name: str, args: dict | None) -> None:
-        complete = validate_args(name, args)
+    def start_effect(self, name: str, args: dict | None, brightness: int | None = None) -> None:
+        if brightness is not None:
+            _check_brightness(brightness)
         with self._lock:
+            if args is None:
+                args = {}
+            if isinstance(args, dict):
+                args = self._remembered(name) | args
+            complete = validate_args(name, args)
             self._stop_animation()
-            self._start_animation(name, complete)
+            previous = self._brightness
+            if brightness is not None:
+                self._apply_brightness(brightness)
+            try:
+                self._start_animation(name, complete)
+            except Exception:
+                self._apply_brightness(previous)
+                raise
             self._effect, self._args = name, complete
+            self._memory[name] = complete
             self._on = True
             self._save()
         self._notify()
@@ -151,8 +171,7 @@ class LEDController():
         self._notify()
 
     def set_brightness(self, value: int) -> None:
-        if type(value) is not int or not 0 <= value <= MAX_BRIGHTNESS:
-            raise CatalogueError(f"brightness must be an integer from 0 to {MAX_BRIGHTNESS}")
+        _check_brightness(value)
         with self._lock:
             if self._on:
                 self._change_brightness(value)
@@ -194,6 +213,7 @@ class LEDController():
                 "effect": self._effect,
                 "args": copy.deepcopy(self._args),
                 "last_event_at": self._last_event_at,
+                "memory": copy.deepcopy(self._memory),
             }
 
     def state(self) -> dict:
@@ -215,6 +235,12 @@ class LEDController():
             "effect": None if effect in ("white", DEFAULT_EFFECT) else effect,
             "params": args,
         }
+
+    def _remembered(self, name: str) -> dict:
+        try:
+            return validate_args(name, self._memory.get(name) if isinstance(name, str) else None)
+        except CatalogueError:
+            return {}
 
     def _turn_on(self):
         name, args = self._effect, self._args
@@ -263,10 +289,12 @@ class LEDController():
         if state["brightness"] is not None:
             self._brightness = state["brightness"]
         self.strip.setBrightness(self._brightness)
+        self._memory = state["memory"]
         if state["effect"] is not None:
             try:
                 self._args = validate_args(state["effect"], state["args"])
                 self._effect = state["effect"]
+                self._memory.setdefault(self._effect, self._args)
             except CatalogueError as error:
                 LOGGER.error("Discarding the saved effect: %s", error)
         self._last_event_at = state["last_event_at"]
