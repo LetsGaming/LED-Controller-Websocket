@@ -1,6 +1,5 @@
 """The bridge against a real Mosquitto. Skipped where there is no broker binary."""
 import json
-import os
 import shutil
 import socket
 import subprocess
@@ -26,17 +25,16 @@ pytestmark = pytest.mark.skipif(MOSQUITTO is None, reason="mosquitto is not inst
 
 
 class Broker:
-    def __init__(self, directory):
+    def __init__(self):
         with socket.socket() as free:
             free.bind(("127.0.0.1", 0))
             self.port = free.getsockname()[1]
-        self._config = os.path.join(directory, "mosquitto.conf")
-        with open(self._config, "w", encoding="utf-8") as config:
-            config.write(f"listener {self.port} 127.0.0.1\nallow_anonymous true\n")
         self._process = None
 
     def start(self):
-        self._process = subprocess.Popen([MOSQUITTO, "-c", self._config])
+        # Without a config file it listens on localhost only and needs no login. A packaged mosquitto
+        # may not be allowed to read a config file from a temporary directory.
+        self._process = subprocess.Popen([MOSQUITTO, "-p", str(self.port)])
         wait_until(self._accepts)
 
     def _accepts(self):
@@ -73,8 +71,8 @@ class Watcher:
 
 
 @pytest.fixture
-def broker(tmp_path):
-    broker = Broker(tmp_path)
+def broker():
+    broker = Broker()
     try:
         broker.start()
         yield broker
