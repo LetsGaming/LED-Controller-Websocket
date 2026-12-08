@@ -45,7 +45,7 @@ def test_state_payload():
     assert state_payload(SOLID) == {"state": "ON", "brightness": 128, "color_mode": "rgb",
                                     "color": {"r": 1, "g": 2, "b": 3}, "effect": "off"}
     assert state_payload(RAINBOW | {"on": False, "brightness": 0}) == {
-        "state": "OFF", "color_mode": "rgb", "effect": "Rainbow Cycle"}
+        "state": "OFF", "effect": "Rainbow Cycle"}
     assert state_payload(SOLID | {"effect": "from_a_newer_client"})["effect"] == "off"
 
 

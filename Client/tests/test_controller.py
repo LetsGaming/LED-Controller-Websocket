@@ -91,6 +91,24 @@ def test_invalid_remembered_arguments_are_dropped(make_controller, state_path):
     assert controller.snapshot()["args"] == validate_args("blink", None)
 
 
+def test_one_invalid_remembered_value_keeps_the_others(make_controller, state_path):
+    write(state_path, {"version": 2, "on": False, "brightness": 90, "effect": None, "args": {},
+                       "last_event_at": None, "memory": {"blink": {"red": 1, "blinking_speed": 999, "extra": 2}}})
+    controller = make_controller()
+    controller.start_effect("blink", None)
+    assert controller.snapshot()["args"] == validate_args("blink", {"red": 1})
+
+
+def test_saved_arguments_without_memory_are_remembered(make_controller, state_path):
+    args = {"red": 1, "green": 2, "blue": 3, "blinking_speed": 7}
+    write(state_path, {"version": 2, "on": False, "brightness": 90, "effect": "blink", "args": args,
+                       "last_event_at": None})
+    controller = make_controller()
+    controller.start_effect("white", None)
+    controller.start_effect("blink", None)
+    assert controller.snapshot()["args"] == args
+
+
 def test_effect_with_brightness(controller):
     controller.start_effect("custom_color", {"red": 1}, 40)
     assert (controller.get_online_state(), controller.get_brightness()) == (True, 40)
