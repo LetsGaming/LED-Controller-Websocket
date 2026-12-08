@@ -155,6 +155,12 @@ def _mqtt_settings(config: dict) -> MqttSettings | None:
     host = _mqtt_text(section, "host", "")
     if not host:
         return None
+    try:
+        # paho's network thread ends for good on a host name that cannot be encoded.
+        host.encode("idna")
+    except UnicodeError:
+        LOGGER.warning("Invalid mqtt host %r in config.json, MQTT is off", host)
+        return None
     return MqttSettings(
         host=host,
         port=_port(section, MqttSettings.port),

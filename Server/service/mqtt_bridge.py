@@ -2,7 +2,7 @@
 import json
 import sys
 import threading
-from concurrent.futures import ThreadPoolExecutor
+from collections import deque
 from dataclasses import dataclass, field
 
 import paho.mqtt.client as mqtt
@@ -15,6 +15,9 @@ from websocket.strip_hub import StripHub
 
 ONLINE = "online"
 OFFLINE = "offline"
+# A command to an unresponsive strip takes seconds, and older ones are stale by then.
+MAX_PENDING_COMMANDS = 5
+MAX_LOGGED_ERROR = 200
 
 
 @dataclass(frozen=True)
@@ -40,8 +43,10 @@ class MqttBridge:
         # The hub thread takes it too, so nothing under it may block.
         self._lock = threading.Lock()
         self._stopped = False
-        # One worker per strip keeps its commands in order and a slow strip from delaying the others.
-        self._workers: dict[str, ThreadPoolExecutor] = {}
+        # A strip has an entry while its worker thread runs. One worker per strip keeps its commands in
+        # order and a slow strip from delaying the others.
+        self._pending: dict[str, deque[bytes]] = {}
+        self._overflowed: set[str] = set()
         self._server_topic = f"{settings.base_topic}/{SERVER_TOPIC_ID}/availability"
         self._status_topic = f"{settings.discovery_prefix}/status"
 
@@ -65,12 +70,11 @@ class MqttBridge:
                 return
             self._stopped = True
             self._client.publish(self._server_topic, OFFLINE, retain=True)
-            workers = list(self._workers.values())
+            for commands in self._pending.values():
+                commands.clear()
         # Outside the lock: loop_stop joins the paho thread, which may be waiting for it in a callback.
         self._client.disconnect()
         self._client.loop_stop()
-        for worker in workers:
-            worker.shutdown(wait=False, cancel_futures=True)
 
     def _publish(self, topic: str, payload: str) -> None:
         if not self._stopped:
@@ -104,6 +108,8 @@ class MqttBridge:
             elif event == "changed":
                 self._publish_state(strip)
             else:
+                if strip["id"] in self._pending:
+                    self._pending[strip["id"]].clear()
                 self._publish(self._topic(strip["id"], "availability"), OFFLINE)
 
     def _on_connect(self, client, userdata, flags, reason_code, properties) -> None:
@@ -152,10 +158,32 @@ class MqttBridge:
                 if stale and retained and payload == ONLINE.encode():
                     self._publish(topic, OFFLINE)
             elif kind == "set" and strip_id is not None and not retained and not self._stopped:
-                worker = self._workers.get(strip_id)
-                if worker is None:
-                    worker = self._workers[strip_id] = ThreadPoolExecutor(max_workers=1)
-                worker.submit(self._run_command, strip_id, payload)
+                self._queue_command(strip_id, payload)
+
+    def _queue_command(self, strip_id: str, payload: bytes) -> None:
+        commands = self._pending.get(strip_id)
+        if commands is None:
+            commands = self._pending[strip_id] = deque([payload], MAX_PENDING_COMMANDS)
+            threading.Thread(target=self._work, args=(strip_id, commands), daemon=True).start()
+            return
+        if len(commands) == MAX_PENDING_COMMANDS and strip_id not in self._overflowed:
+            self._overflowed.add(strip_id)
+            LOGGER.warning("Strip %r is too slow for its MQTT commands, dropping the oldest", strip_id)
+        commands.append(payload)
+
+    def _work(self, strip_id: str, commands: deque[bytes]) -> None:
+        while True:
+            with self._lock:
+                if not commands:
+                    del self._pending[strip_id]
+                    self._overflowed.discard(strip_id)
+                    return
+                payload = commands.popleft()
+            # An escaping exception would leave the entry without a worker.
+            try:
+                self._run_command(strip_id, payload)
+            except Exception:
+                LOGGER.exception("MQTT command to strip %r failed", strip_id)
 
     def _run_command(self, strip_id: str, payload: bytes) -> None:
         try:
@@ -164,7 +192,7 @@ class MqttBridge:
             getattr(self._service, method)(strip_id, *args)
             return
         except (ValueError, RecursionError, CatalogueError, *ERROR_CODES) as error:
-            LOGGER.warning("MQTT command to strip %r failed: %r", strip_id, str(error))
+            LOGGER.warning("MQTT command to strip %r failed: %r", strip_id, str(error)[:MAX_LOGGED_ERROR])
         except Exception:
             LOGGER.exception("MQTT command to strip %r failed", strip_id)
         # Home Assistant then shows what the strip really does.

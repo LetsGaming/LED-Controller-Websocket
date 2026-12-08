@@ -278,3 +278,49 @@ def test_unreachable_broker_does_not_block(caplog):
     bridge.stop()
     # The reason is the OSError text, which the OS translates.
     assert "failed: [" in caplog.text
+
+
+def block(setup, strip_id):
+    started, release = threading.Event(), threading.Event()
+
+    def behaviour():
+        started.set()
+        release.wait(2)
+
+    setup.service.behaviour[strip_id] = behaviour
+    receive(setup.client, f"ledctl/{strip_id}/set", b'{"state": "OFF"}')
+    assert started.wait(2)
+    return release
+
+
+def set_brightness(setup, *values):
+    for value in values:
+        receive(setup.client, "ledctl/a/set", json.dumps({"state": "ON", "brightness": value}).encode())
+
+
+def test_backlog_keeps_only_the_newest_commands(setup, caplog):
+    release = block(setup, "a")
+    set_brightness(setup, *range(1, 10))
+    release.set()
+
+    wait_for(lambda: not setup.bridge._pending)
+    assert setup.service.calls == [("set_power", "a", False)] + [("set_brightness", "a", v) for v in range(5, 10)]
+    assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 1
+
+
+def test_disconnect_drops_pending_commands(setup):
+    release = block(setup, "a")
+    set_brightness(setup, 1, 2)
+    setup.hub.emit("disconnected", strip("a"))
+    release.set()
+
+    wait_for(lambda: not setup.bridge._pending)
+    assert setup.service.calls == [("set_power", "a", False)]
+
+
+def test_logged_command_error_is_truncated(setup, caplog):
+    receive(setup.client, "ledctl/a/set", json.dumps({"state": "ON", "effect": "x" * 5000}).encode())
+
+    wait_for(lambda: setup.client.published)
+    [record] = caplog.records
+    assert len(record.getMessage()) < 300
