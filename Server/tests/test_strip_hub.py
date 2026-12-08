@@ -425,3 +425,63 @@ def test_origin_header_is_rejected(hub):
     with connect(uri, open_timeout=WAIT, legacy=True) as socket:
         socket.send(json.dumps(hello()))
         wait_until(lambda: hub.get("a") is not None)
+
+
+@pytest.fixture
+def events(hub):
+    events = []
+    hub.subscribe(lambda event, strip: events.append((event, strip)))
+    return events
+
+
+def listed(name="desk", **changes):
+    return {"id": "a", "name": name, "state": state(**changes)}
+
+
+def test_listener_reports_connect_change_and_disconnect(join, events, hub, pool):
+    client = join()
+    wait_until(lambda: len(events) == 1)
+    client.say({"type": "state", "state": state(brightness=7)})
+    wait_until(lambda: len(events) == 2)
+    sent = pool.submit(hub.send, "a", "set_brightness", {"brightness": 9})
+    client.answer(client.command(), brightness=9)
+    sent.result(timeout=WAIT)
+    client.socket.close()
+    wait_until(lambda: len(events) == 4)
+    assert events == [
+        ("connected", listed()),
+        ("changed", listed(brightness=7)),
+        ("changed", listed(brightness=9)),
+        ("disconnected", listed(brightness=9)),
+    ]
+
+
+def test_listener_gets_a_copy(join, events, hub):
+    join()
+    wait_until(lambda: len(events) == 1)
+    events[0][1]["state"]["rgb_color"][0] = 0
+    assert hub.get("a")["state"] == state()
+
+
+def test_replacing_connection_reports_no_disconnect(join, events):
+    first = join(name="old")
+    join(name="new")
+    first.close_code()
+    first.socket.close()
+    time.sleep(0.1)
+    assert events == [("connected", listed("old")), ("connected", listed("new"))]
+
+
+def test_raising_listener_does_not_close_the_strip(hub, join, pool):
+    def broken(event, strip):
+        raise RuntimeError("broken listener")
+
+    seen = []
+    hub.subscribe(broken)
+    hub.subscribe(lambda event, strip: seen.append(event))
+    client = join()
+    client.say({"type": "state", "state": state(brightness=7)})
+    wait_until(lambda: seen == ["connected", "changed"])
+    sent = pool.submit(hub.send, "a", "set_power", {"on": True})
+    client.answer(client.command())
+    assert sent.result(timeout=WAIT)["id"] == "a"
