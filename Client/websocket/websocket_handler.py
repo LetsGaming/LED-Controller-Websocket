@@ -75,7 +75,7 @@ class WebSocketHandlerClient:
         elif command == "set_brightness":
             self.controller.set_brightness(args.get("brightness"))
         else:
-            self.controller.start_effect(args.get("effect"), args.get("params"))
+            self.controller.start_effect(args.get("effect"), args.get("params"), args.get("brightness"))
 
     async def _serve(self, socket: ClientConnection, changed: asyncio.Event) -> None:
         # Cleared before the state is read, so a later change is still pushed.

@@ -92,6 +92,11 @@ def test_start_effect(handler):
     assert (result["state"]["effect"], result["state"]["params"]["blinking_speed"]) == ("blink", 3)
 
 
+def test_start_effect_with_brightness(handler):
+    result = handler.execute(command("start_effect", {"effect": "blink", "params": {}, "brightness": 7}))
+    assert (result["ok"], result["state"]["brightness"]) == (True, 7)
+
+
 @pytest.mark.parametrize("name", ["nope", None, ["set_power"]])
 def test_unknown_command(handler, name):
     assert handler.execute(command(name, {}))["error"]["code"] == "unknown_command"
