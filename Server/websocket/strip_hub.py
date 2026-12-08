@@ -4,6 +4,7 @@ import copy
 import json
 import threading
 import uuid
+from collections.abc import Callable
 from http import HTTPStatus
 
 from websockets.asyncio.server import ServerConnection, serve
@@ -115,17 +116,18 @@ class _Connection:
     def strip(self, state: dict | None = None) -> dict:
         return {"id": self.id, "name": self.name, "state": copy.deepcopy(state or self.state)}
 
-    def receive(self, raw: str | bytes) -> None:
+    def receive(self, raw: str | bytes) -> bool:
+        """Returns whether the message set the state."""
         message = _parse(raw)
         kind = message.get("type")
         if kind == "state":
             self.state = _parse_state(message.get("state"))
-        elif kind == "result":
-            self._receive_result(message)
-        else:
-            raise _BadMessage("unknown message type")
+            return True
+        if kind == "result":
+            return self._receive_result(message)
+        raise _BadMessage("unknown message type")
 
-    def _receive_result(self, message: dict) -> None:
+    def _receive_result(self, message: dict) -> bool:
         request_id, ok, error = message.get("request_id"), message.get("ok"), message.get("error")
         state = _parse_state(message.get("state"))
         if not isinstance(request_id, str) or type(ok) is not bool:
@@ -138,9 +140,10 @@ class _Connection:
             raise _BadMessage("invalid result")
         reply = self.pending.get(request_id)
         if reply is None or reply.done():
-            return
+            return False
         self.state = state
         reply.set_result((ok, error, state))
+        return True
 
     def fail_pending(self) -> None:
         for reply in self.pending.values():
@@ -158,6 +161,7 @@ class StripHub:
         self._lock = threading.Lock()
         self._connections: dict[str, _Connection] = {}
         self._closing: set[asyncio.Task] = set()
+        self._listeners: list[Callable[[str, dict], None]] = []
         self._thread = None
         self._loop = None
         self._stopping = None
@@ -182,6 +186,10 @@ class StripHub:
             loop.call_soon_threadsafe(self._stopping.set)
             self._thread.join()
             self._thread = None
+
+    def subscribe(self, listener: Callable[[str, dict], None]) -> None:
+        """Calls listener(event, strip) on the hub thread, so it must not block."""
+        self._listeners.append(listener)
 
     def strips(self) -> list[dict]:
         with self._lock:
@@ -262,7 +270,9 @@ class StripHub:
             connection = self._register(socket, hello)
             try:
                 async for message in socket:
-                    connection.receive(message)
+                    # A replaced connection can still deliver messages until it closes.
+                    if connection.receive(message) and self._connections.get(connection.id) is connection:
+                        self._notify("changed", connection)
             finally:
                 # Runs before the close handshake, which a dead peer can delay.
                 self._unregister(connection)
@@ -298,6 +308,7 @@ class StripHub:
             task = asyncio.create_task(replaced.socket.close(reason="replaced"))
             self._closing.add(task)
             task.add_done_callback(self._closing.discard)
+        self._notify("connected", connection)
         return connection
 
     def _unregister(self, connection: _Connection) -> None:
@@ -308,3 +319,11 @@ class StripHub:
         connection.fail_pending()
         if current:
             LOGGER.info("Strip %r (%r) disconnected", connection.id, connection.name)
+            self._notify("disconnected", connection)
+
+    def _notify(self, event: str, connection: _Connection) -> None:
+        for listener in self._listeners:
+            try:
+                listener(event, connection.strip())
+            except Exception:
+                LOGGER.exception("Listener failed on %r of strip %r", event, connection.id)
