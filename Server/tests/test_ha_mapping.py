@@ -3,7 +3,7 @@ import re
 import pytest
 
 from api.catalogue import EFFECTS, CatalogueError
-from service.ha_mapping import command_call, discovery_payload, state_payload, topic_id
+from service.ha_mapping import HA_EFFECTS, command_call, discovery_payload, state_payload, topic_id
 
 SOLID = {"on": True, "brightness": 128, "rgb_color": [1, 2, 3], "effect": None, "params": {}}
 BLINK = SOLID | {"effect": "blink"}
@@ -16,9 +16,9 @@ HA_RED = {"r": 255, "g": 0, "b": 0}
     ({"state": "OFF", "brightness": 5}, BLINK, ("set_power", (False,))),
     ({"state": "ON"}, SOLID, ("set_power", (True,))),
     ({"state": "ON", "brightness": 9}, SOLID, ("set_brightness", (9,))),
-    ({"state": "ON", "effect": "Blink"}, SOLID,
+    ({"state": "ON", "effect": "Pulsing: Blink"}, SOLID,
      ("start_effect", ("blink", {"red": 1, "green": 2, "blue": 3}, None))),
-    ({"state": "ON", "effect": "Rainbow Cycle", "color": HA_RED}, SOLID,
+    ({"state": "ON", "effect": "Rainbow: Cycle", "color": HA_RED}, SOLID,
      ("start_effect", ("rainbow_cycle", {}, None))),
     ({"state": "ON", "effect": "off", "brightness": 9}, BLINK,
      ("start_effect", ("custom_color", {"red": 1, "green": 2, "blue": 3}, 9))),
@@ -45,7 +45,7 @@ def test_state_payload():
     assert state_payload(SOLID) == {"state": "ON", "brightness": 128, "color_mode": "rgb",
                                     "color": {"r": 1, "g": 2, "b": 3}, "effect": "off"}
     assert state_payload(RAINBOW | {"on": False, "brightness": 0}) == {
-        "state": "OFF", "effect": "Rainbow Cycle"}
+        "state": "OFF", "effect": "Rainbow: Cycle"}
     assert state_payload(SOLID | {"effect": "from_a_newer_client"})["effect"] == "off"
 
 
@@ -80,6 +80,8 @@ def test_discovery_payload():
     }
     assert effects[0] == "off"
     assert len(effects) == len(EFFECTS) - 1
+    assert effects[1:] == sorted(effects[1:])
+    assert set(HA_EFFECTS.values()) == set(EFFECTS) - {"white", "custom_color"}
     assert not {"White", "Custom Color"} & set(effects)
 
 
