@@ -104,6 +104,15 @@ describe('AllStripsView', () => {
     return { promise, resolve }
   }
 
+  it('shows effect failures in the sticky block', async () => {
+    api.allEffect.mockResolvedValue(mixed.slice(1))
+    const wrapper = await open()
+    await press(wrapper, strings.effects)
+    await press(wrapper, 'Blink')
+    expect(wrapper.findAll('.effects .top [role="alert"]')).toHaveLength(2)
+    expect(alerts(wrapper)).toHaveLength(2)
+  })
+
   it('keeps the failures of one command when another one follows', async () => {
     api.allPower.mockResolvedValue(mixed)
     const wrapper = await open()

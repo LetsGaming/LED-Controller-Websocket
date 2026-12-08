@@ -22,8 +22,10 @@
         :params="previewParams"
         :disabled="disabled"
         @select="select"
-      />
-      <slot />
+      >
+        <slot />
+      </EffectList>
+      <slot v-if="failed || !effects" />
 
       <div v-if="spec" :key="spec.name" class="params">
         <div
