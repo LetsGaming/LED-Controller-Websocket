@@ -11,6 +11,7 @@ from werkzeug.exceptions import HTTPException
 
 from api.catalogue import CatalogueError
 from api.led import create_led_blueprint
+from service.mqtt_bridge import MqttBridge, MqttSettings
 from service.strip_service import ERROR_CODES, StripService, error_message
 from utils.logger import LOGGER
 from utils.utils import ROOT_DIR, load_config
@@ -126,6 +127,64 @@ def _allowed_origins(api: dict) -> list[str]:
     return []
 
 
+def _mqtt_text(section: dict, name: str, default: str) -> str:
+    value = section.get(name, default)
+    if isinstance(value, str):
+        return value
+    # The value is not logged, because it can be the password.
+    LOGGER.warning("Ignoring mqtt %s in config.json: it must be a string", name)
+    return default
+
+
+def _mqtt_topic(section: dict, name: str, default: str) -> str:
+    value = section.get(name, default)
+    valid = (
+        isinstance(value, str)
+        and value != ""
+        and not {"+", "#"} & set(value)
+        and value.strip("/") == value
+    )
+    if valid:
+        return value
+    LOGGER.warning("Invalid mqtt %s %r in config.json, defaulting to %r", name, value, default)
+    return default
+
+
+def _mqtt_settings(config: dict) -> MqttSettings | None:
+    section = _section(config, "mqtt")
+    host = _mqtt_text(section, "host", "")
+    if not host:
+        return None
+    return MqttSettings(
+        host=host,
+        port=_port(section, MqttSettings.port),
+        username=_mqtt_text(section, "username", ""),
+        password=_mqtt_text(section, "password", ""),
+        base_topic=_mqtt_topic(section, "base_topic", MqttSettings.base_topic),
+        discovery_prefix=_mqtt_topic(section, "discovery_prefix", MqttSettings.discovery_prefix),
+    )
+
+
+def _version() -> str:
+    try:
+        return Path(ROOT_DIR, "VERSION").read_text(encoding="utf-8").strip() or "dev"
+    except (OSError, ValueError):
+        return "dev"
+
+
+def _start_bridge(config: dict, hub: StripHub, service: StripService) -> MqttBridge | None:
+    settings = _mqtt_settings(config)
+    if settings is None:
+        return None
+    try:
+        bridge = MqttBridge(hub, service, settings, _version())
+        bridge.start()
+    except Exception:
+        LOGGER.exception("Could not start the MQTT bridge")
+        return None
+    return bridge
+
+
 def main() -> None:
     config = load_config()
     api = _section(config, "api")
@@ -135,10 +194,15 @@ def main() -> None:
     except OSError:
         LOGGER.exception("Could not start the strip hub")
         sys.exit(1)
+    bridge = None
     try:
-        app = create_app(StripService(hub), _allowed_origins(api), os.path.join(ROOT_DIR, "web"))
+        service = StripService(hub)
+        app = create_app(service, _allowed_origins(api), os.path.join(ROOT_DIR, "web"))
+        bridge = _start_bridge(config, hub, service)
         app.run(host="0.0.0.0", port=_port(api, DEFAULT_API_PORT))
     finally:
+        if bridge is not None:
+            bridge.stop()
         hub.stop()
 
 

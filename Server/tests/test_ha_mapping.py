@@ -65,7 +65,7 @@ def test_discovery_payload():
     assert light == {
         "platform": "light",
         "unique_id": "ledctl_x-0",
-        "default_entity_id": "light.led_x-0",
+        "default_entity_id": "light.led_x_0",
         "name": None,
         "schema": "json",
         "brightness": True,
@@ -81,3 +81,8 @@ def test_discovery_payload():
     assert effects[0] == "off"
     assert len(effects) == len(EFFECTS) - 1
     assert not {"White", "Custom Color"} & set(effects)
+
+
+def test_default_entity_id_uses_only_entity_id_characters():
+    payload = discovery_payload({"id": "A b-0", "name": "", "state": SOLID}, "ledctl", "dev")
+    assert re.fullmatch(r"light\.led_a_b_0_[0-9a-f]{8}", payload["components"]["light"]["default_entity_id"])
