@@ -60,7 +60,15 @@ describe('StripView', () => {
     api.getStrip.mockResolvedValue(strip('a', 'Desk', { effect: 'blink' }))
     api.listStrips.mockResolvedValue([strip('a', 'Desk', { effect: 'blink' })])
     const wrapper = await open()
-    expect(wrapper.get('p.state').text()).toBe(strings.onWithEffect('Blink'))
+    expect(wrapper.get('p.state').text()).toBe(strings.onWithEffect(strings.selectedEffect('Pulsing', 'Blink')))
+  })
+
+  it('keeps the catalogue label of an effect without a preview', async () => {
+    api.listEffects.mockResolvedValue([{ name: 'new_thing', label: 'New Thing', color: 'none', params: [] }])
+    api.getStrip.mockResolvedValue(strip('a', 'Desk', { effect: 'new_thing' }))
+    api.listStrips.mockResolvedValue([strip('a', 'Desk', { effect: 'new_thing' })])
+    const wrapper = await open()
+    expect(wrapper.get('p.state').text()).toBe(strings.onWithEffect('New Thing'))
   })
 
   it('reads the strip on open and names it in the only h1', async () => {
@@ -183,6 +191,16 @@ describe('StripView', () => {
     await press(wrapper, strings.effects)
     await press(wrapper, 'Blink')
     expect(button(wrapper, 'Blink').attributes('aria-pressed')).toBe('false')
+  })
+
+  it('shows a failed effect in the sticky block', async () => {
+    api.startEffect.mockRejectedValue(await failure())
+    const wrapper = await open()
+    await press(wrapper, strings.effects)
+    await press(wrapper, 'Blink')
+    expect(wrapper.find('.hero').exists()).toBe(false)
+    expect(wrapper.get('.effects .top [role="alert"]').text()).toContain('did not answer')
+    expect(wrapper.findAll('[role="alert"]')).toHaveLength(1)
   })
 
   it('offers a retry when the effect list fails', async () => {

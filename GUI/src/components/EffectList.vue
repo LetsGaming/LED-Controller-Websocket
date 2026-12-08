@@ -6,6 +6,7 @@
         <strong>{{ strings.selectedEffect(current.group, current.title) }}</strong>
         <span v-if="current.description" class="led-note">{{ current.description }}</span>
       </div>
+      <slot />
       <div class="filter" role="group" :aria-label="strings.filter">
         <button
           v-for="option in filters"
@@ -108,6 +109,16 @@ const color = computed(() => {
   gap: var(--led-space-2);
   padding: var(--led-space-2) 0;
   background: var(--led-bg);
+}
+
+@media (max-height: 600px) {
+  .top {
+    position: static;
+  }
+
+  .effects .effect {
+    scroll-margin-top: 0;
+  }
 }
 
 .hero {

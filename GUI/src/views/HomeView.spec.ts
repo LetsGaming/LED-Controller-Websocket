@@ -53,7 +53,7 @@ describe('HomeView', () => {
     ])
     const wrapper = await open()
     expect(wrapper.findAll('.tile .state').map((item) => item.text())).toEqual([
-      strings.onWithEffect('Blink'),
+      strings.onWithEffect(strings.selectedEffect('Pulsing', 'Blink')),
       strings.off,
       strings.on,
       strings.on,

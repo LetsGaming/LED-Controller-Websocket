@@ -17,6 +17,16 @@ const STILL_SECONDS = 1.25
 const canvas = ref<HTMLCanvasElement>()
 let context: CanvasRenderingContext2D | null = null
 let leave: (() => void) | undefined
+let observer: IntersectionObserver | undefined
+
+function animate(visible: boolean): void {
+  if (!visible) {
+    leave?.()
+    leave = undefined
+  } else {
+    leave ??= joinPreviewLoop(draw)
+  }
+}
 
 function draw(seconds: number): void {
   if (!context) return
@@ -37,12 +47,18 @@ onMounted(() => {
       () => [props.effect, props.params],
       () => draw(STILL_SECONDS),
     )
+  } else if (typeof IntersectionObserver === 'undefined') {
+    animate(true)
   } else {
-    leave = joinPreviewLoop(draw)
+    observer = new IntersectionObserver((entries) => animate(entries[entries.length - 1].isIntersecting))
+    observer.observe(canvas.value!)
   }
 })
 
-onUnmounted(() => leave?.())
+onUnmounted(() => {
+  observer?.disconnect()
+  animate(false)
+})
 </script>
 
 <style scoped>

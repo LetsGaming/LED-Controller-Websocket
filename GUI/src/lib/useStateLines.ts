@@ -1,4 +1,5 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
+import { effectInfo } from './effectPreview'
 import { useEffects } from '../state/effects'
 import type { Freshness } from '../state/strips'
 import { strings } from '../strings'
@@ -27,8 +28,10 @@ export function useStateLines(source: () => Source) {
 
   const powerText = (on: boolean | undefined, effect: Source['effect']) => {
     if (!on) return strings.off
-    const label = effects.value?.find(({ name }) => name === effect)?.label
-    return label ? strings.onWithEffect(label) : strings.on
+    const spec = effects.value?.find(({ name }) => name === effect)
+    if (!spec) return strings.on
+    const { group, name } = effectInfo(spec)
+    return strings.onWithEffect(group === 'Other' ? name : strings.selectedEffect(group, name))
   }
 
   const hasValue = computed(() => {

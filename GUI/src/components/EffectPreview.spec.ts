@@ -47,6 +47,42 @@ describe('EffectPreview', () => {
     expect(cancel).toHaveBeenCalledWith(2)
   })
 
+  it('keeps the loop running when a draw throws', () => {
+    const wrapper = mount(EffectPreview, { props })
+    context.fillRect.mockImplementation(() => {
+      throw new Error('draw')
+    })
+    expect(() => request.mock.calls[0][0](0)).toThrow('draw')
+    expect(request).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('is in the loop only while the canvas is visible', () => {
+    let report!: (visible: boolean) => void
+    const disconnect = vi.fn()
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+          report = (visible) => callback([{ isIntersecting: visible }])
+        }
+        observe = vi.fn()
+        disconnect = disconnect
+      },
+    )
+    const wrapper = mount(EffectPreview, { props })
+    expect(request).not.toHaveBeenCalled()
+    report(true)
+    report(true)
+    expect(request).toHaveBeenCalledTimes(1)
+    report(false)
+    expect(cancel).toHaveBeenCalledWith(1)
+    report(true)
+    wrapper.unmount()
+    expect(disconnect).toHaveBeenCalled()
+    expect(cancel).toHaveBeenCalledWith(2)
+  })
+
   it('draws a still frame and schedules no loop with reduced motion', async () => {
     reducedMotion(true)
     const wrapper = mount(EffectPreview, { props })
