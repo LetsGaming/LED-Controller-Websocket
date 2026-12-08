@@ -1,6 +1,5 @@
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { loadParams, saveParams } from '../lib/effectMemory'
 import { strings } from '../strings'
 import { apiMock, button, effects, mountView, strip, type View } from './fixtures'
 
@@ -41,7 +40,6 @@ const slider = (wrapper: View) => wrapper.get<HTMLInputElement>('input[type="ran
 describe('StripView', () => {
   beforeEach(() => {
     vi.resetModules()
-    localStorage.clear()
     Object.assign(api, apiMock())
     router.navigate.mockReset()
     router.back.mockReset()
@@ -137,23 +135,25 @@ describe('StripView', () => {
     expect(hue().element.value).toBe('0')
   })
 
-  it('starts an effect with the saved values and restarts it on each change', async () => {
-    saveParams('a', 'blink', { blinking_speed: 7 })
+  it('starts an effect without values and sends only what changed', async () => {
     const wrapper = await open()
     await press(wrapper, strings.effects)
     expect(wrapper.text()).not.toContain('Custom Color')
     expect(wrapper.findAll('.effect').map((item) => item.text())).toEqual(['Blink', 'Fade', 'Custom Rainbow Cycle'])
     await press(wrapper, 'Blink')
-    expect(api.startEffect).toHaveBeenLastCalledWith('a', 'blink', { blinking_speed: 7 })
+    expect(api.startEffect).toHaveBeenLastCalledWith('a', 'blink', {})
     await slide(wrapper, 'Speed', 12)
-    expect(api.startEffect).toHaveBeenLastCalledWith('a', 'blink', expect.objectContaining({ blinking_speed: 12 }))
-    expect(loadParams('a', 'blink')).toMatchObject({ blinking_speed: 12 })
+    expect(api.startEffect).toHaveBeenLastCalledWith('a', 'blink', { blinking_speed: 12 })
     await press(wrapper, strings.colorNames.green)
-    expect(api.startEffect).toHaveBeenLastCalledWith(
-      'a',
-      'blink',
-      expect.objectContaining({ blinking_speed: 12, red: 0, green: 255, blue: 0 }),
-    )
+    expect(api.startEffect).toHaveBeenLastCalledWith('a', 'blink', { red: 0, green: 255, blue: 0 })
+  })
+
+  it('shows the values that the strip returns', async () => {
+    api.startEffect.mockResolvedValue(strip('a', 'Desk', { effect: 'blink', params: { blinking_speed: 9 } }))
+    const wrapper = await open()
+    await press(wrapper, strings.effects)
+    await press(wrapper, 'Blink')
+    expect(wrapper.findAll<HTMLInputElement>('input[type="range"]')[1].element.value).toBe('9')
   })
 
   it('takes both colors of a two color effect from swatches', async () => {
@@ -163,9 +163,7 @@ describe('StripView', () => {
     const end = wrapper.findAll('[role="group"]').find((group) => group.attributes('aria-label') === strings.endColor)!
     await end.findAll('button').find((item) => item.attributes('aria-label') === strings.colorNames.red)!.trigger('click')
     await flushPromises()
-    expect(api.startEffect).toHaveBeenLastCalledWith('a', 'fade', {
-      from_red: 255, from_green: 147, from_blue: 41, to_red: 255, to_green: 0, to_blue: 0,
-    })
+    expect(api.startEffect).toHaveBeenLastCalledWith('a', 'fade', { to_red: 255, to_green: 0, to_blue: 0 })
   })
 
   it('shows the running effect, and returns the color list after a failed change', async () => {
@@ -204,22 +202,6 @@ describe('StripView', () => {
     expect(wrapper.text()).toContain(strings.serverDown)
     await press(wrapper, strings.retry)
     expect(wrapper.text()).not.toContain(strings.serverDown)
-  })
-
-  it('sends no saved value that the effect does not accept', async () => {
-    saveParams('a', 'blink', { blinking_speed: 99, red: 10, old_key: 1 })
-    const wrapper = await open()
-    await press(wrapper, strings.effects)
-    await press(wrapper, 'Blink')
-    expect(api.startEffect).toHaveBeenLastCalledWith('a', 'blink', { red: 10 })
-  })
-
-  it('carries no unknown key of the strip forward', async () => {
-    api.getStrip.mockResolvedValue(strip('a', 'Desk', { effect: 'blink', params: { blinking_speed: 3, old_key: 1 } }))
-    const wrapper = await open()
-    await press(wrapper, strings.effects)
-    await slide(wrapper, 'Speed', 5)
-    expect(api.startEffect).toHaveBeenLastCalledWith('a', 'blink', { red: 255, green: 147, blue: 41, blinking_speed: 5 })
   })
 
   const deferred = () => {

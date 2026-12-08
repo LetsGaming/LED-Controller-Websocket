@@ -30,7 +30,6 @@
 
           <fieldset class="led-column led-fieldset" :disabled="!state">
             <LightPanel
-              :memory-id="id"
               :rgb="state?.rgb_color ?? null"
               :effect="state?.effect ?? null"
               :params="state?.params ?? {}"
