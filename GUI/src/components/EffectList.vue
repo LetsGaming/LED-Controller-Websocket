@@ -162,7 +162,7 @@ const color = computed(() => {
   height: 100%;
   padding: var(--led-space-2);
   /* Keeps a focused tile clear of the sticky block. */
-  scroll-margin-top: calc(var(--led-target) * 4);
+  scroll-margin-top: calc(var(--led-target) * 6);
   background: var(--led-surface);
   text-align: start;
 }
