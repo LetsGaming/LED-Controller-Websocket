@@ -55,7 +55,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { colorParams, colorSlots, defaultParams, slotColor, validParams } from '../lib/effectColors'
-import { loadParams, saveParams } from '../lib/effectMemory'
 import { useRemount } from '../lib/useRemount'
 import { useEffects } from '../state/effects'
 import { strings } from '../strings'
@@ -68,7 +67,6 @@ import ParamSlider from './ParamSlider.vue'
 import Swatches from './Swatches.vue'
 
 const props = defineProps<{
-  memoryId: string
   rgb: Rgb | null
   effect: string | null
   params: Record<string, unknown>
@@ -92,8 +90,7 @@ const spec = computed(() => effects.value?.find(({ name }) => name === selected.
 
 const values = computed<Record<string, unknown>>(() => {
   if (!spec.value) return {}
-  const { name } = spec.value
-  const base = name === props.effect ? props.params : loadParams(props.memoryId, name)
+  const base = spec.value.name === props.effect ? props.params : {}
   return { ...defaultParams(spec.value), ...validParams(spec.value, base), ...draft.value }
 })
 
@@ -111,17 +108,14 @@ async function send(effect: string, params: Record<string, unknown>): Promise<vo
 function select(name: string): void {
   chosen.value = name
   draft.value = {}
-  const effect = effects.value!.find((item) => item.name === name)!
-  void send(name, validParams(effect, loadParams(props.memoryId, name)))
+  void send(name, {})
 }
 
 function change(patch: Record<string, unknown>): void {
   const { name } = spec.value!
   chosen.value = name
   draft.value = { ...draft.value, ...patch }
-  const params = { ...values.value }
-  saveParams(props.memoryId, name, params)
-  void send(name, params)
+  void send(name, { ...draft.value })
 }
 </script>
 

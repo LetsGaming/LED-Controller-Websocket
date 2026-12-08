@@ -20,7 +20,7 @@
           </div>
 
           <div class="led-column">
-            <LightPanel memory-id="all" :rgb="sent.rgb" :effect="sent.effect" :params="sent.params" :run="light">
+            <LightPanel :rgb="sent.rgb" :effect="sent.effect" :params="sent.params" :run="light">
               <template v-if="errors.light">
                 <InlineMessage v-for="(text, index) in errors.light" :key="index" :text="text" />
               </template>
@@ -95,10 +95,13 @@ async function light(effect: string, params: Record<string, unknown>): Promise<b
   const { accepted, superseded } = await command('light', () => api.allEffect(effect, params))
   if (superseded) return true
   if (accepted) {
-    sent.value =
-      effect === 'custom_color'
-        ? { rgb: slotColor(params, ''), effect: null, params: {} }
-        : { rgb: null, effect, params }
+    if (effect === 'custom_color') {
+      const rgb = slotColor(params, '')
+      sent.value = { rgb: 'red' in params ? rgb : null, effect: null, params: {} }
+    } else {
+      const kept = effect === sent.value.effect ? sent.value.params : {}
+      sent.value = { rgb: null, effect, params: { ...kept, ...params } }
+    }
   }
   return accepted
 }
