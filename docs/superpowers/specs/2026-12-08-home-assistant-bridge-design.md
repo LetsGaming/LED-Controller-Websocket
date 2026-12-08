@@ -79,7 +79,7 @@ Two servers on one broker need different `base_topic` values.
 | `<base>/<id>/state` | State JSON |
 | `<base>/<id>/set` | Command JSON |
 
-**Discovery.** One `light` component: `schema: json`, `brightness: true`, `supported_color_modes: ["rgb"]`, `effect: true`, `flash: false`, `transition: false`, `availability_mode: all`, `default_entity_id: light.led_<id>`, `origin.name`. The device name is the strip name, or the ID if the name is empty.
+**Discovery.** One `light` component: `schema: json`, `brightness: true`, `supported_color_modes: ["rgb"]`, `effect: true`, `flash: false`, `transition: false`, `availability_mode: all`, `default_entity_id: light.led_<id>` (lowercase, `-` as `_`), `origin.name`. The device name is the strip name, or the ID if the name is empty.
 
 **Effect list.** `off` (solid colour) plus the effect labels, without `white` and `custom_color`.
 

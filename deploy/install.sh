@@ -258,6 +258,14 @@ prepare_server_logs() {
   chown -R -h "$server_user:" "$logs"
 }
 
+# config.json can hold the broker password, and the service user only reads it.
+protect_server_config() {
+  local config=$root/server/config.json
+  [[ ! -L $config ]] || die "$config is a symlink"
+  if [[ ${LED_SKIP_USER:-} != 1 ]]; then chown "root:$server_user" "$config"; fi
+  chmod 640 "$config"
+}
+
 fetch() {
   local url=$1 target=$2
   curl -fsSL --retry 3 --proto '=https,file' --proto-redir '=https' -o "$target" "$url" ||
@@ -363,7 +371,10 @@ configure_part() {
   local part=$1
   write_config "$part"
   ((use_service)) || return 0
-  if [[ $part == server ]]; then prepare_server_logs; fi
+  if [[ $part == server ]]; then
+    prepare_server_logs
+    protect_server_config
+  fi
   install_unit "$part"
   if [[ $command == "$part" ]]; then "$systemctl" enable "$(unit_name "$part")"; fi
 }
