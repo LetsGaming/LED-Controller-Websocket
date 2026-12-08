@@ -15,7 +15,14 @@
     <template v-else>
       <InlineMessage v-if="failed" :text="strings.effectsFailed" retry @retry="load" />
       <p v-else-if="!effects" class="led-note">{{ strings.reading }}</p>
-      <EffectList v-else :effects="effects" :selected="selected" :disabled="disabled" @select="select" />
+      <EffectList
+        v-else
+        :effects="effects"
+        :selected="selected"
+        :params="previewParams"
+        :disabled="disabled"
+        @select="select"
+      />
       <slot />
 
       <div v-if="spec" :key="spec.name" class="params">
@@ -93,6 +100,8 @@ const values = computed<Record<string, unknown>>(() => {
   const base = spec.value.name === props.effect ? props.params : {}
   return { ...defaultParams(spec.value), ...validParams(spec.value, base), ...draft.value }
 })
+
+const previewParams = computed(() => ({ ...(props.rgb && colorParams('', props.rgb)), ...values.value }))
 
 async function send(effect: string, params: Record<string, unknown>): Promise<void> {
   inFlight++

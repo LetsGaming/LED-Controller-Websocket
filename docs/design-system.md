@@ -52,7 +52,10 @@ Measured contrast (dark / light): text on surface 15.33 / 17.82; muted on surfac
 | Color bar | the color last reported by the strip | Outlined with `--led-line`, dashed and empty when the strip reports no color. Never holds text. |
 | Mode switch | two segments: Color, Effects | |
 | Swatches | 48px circles, selected has a ring and a check | Custom color: hue and saturation sliders. |
-| Effect tile | name, selected mark | Selecting starts it with saved or default values. `white` and `custom_color` are not listed: the Color panel covers them. |
+| Effect preview | canvas strip of 30 pixels, hidden from assistive technology | The only color besides the light itself. A sketch of the effect, the one motion that is not a state change. A still frame under reduced motion. |
+| Selected effect | large preview, "Group: Name", one description line | Only with a selected effect. Stays at the top with the filter while the list scrolls. |
+| Effect filter | round chips: All and each group that has effects, `aria-pressed` | All shows group headings. Groups: Moving, Pulsing, Rainbow, Static, and Other for an unknown effect. |
+| Effect tile | preview above the name, selected mark, two or more columns | Sorted by name inside a group. Selecting starts it with saved or default values. `white` and `custom_color` are not listed: the Color panel covers them. |
 | Parameter | named slider with value | Only the parameters of the selected effect. |
 | Effect colors | swatches: one set, or a start and an end set | Defaults come from the GUI, see below. |
 | Color list | 2 to 8 native color inputs, each with a remove button, and Add color | Only for effects that take a list. |
