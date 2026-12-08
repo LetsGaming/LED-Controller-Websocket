@@ -76,7 +76,15 @@ class Theater_Chase(Animation):
             return False
 
 class Strobe(Animation):
-    """Create a strobe effect by rapidly turning the LEDs on and off."""
+    """Three short flashes, then dark for the rest of the second."""
+    FLASHES = 3
+    ON_SECONDS = 0.04
+    OFF_SECONDS = 0.08
+    # Photosensitivity limit: never more than 3 flashes per second.
+    CYCLE_SECONDS = 1.0
+    # Shared by all instances: a new command restarts the effect and must not add flashes.
+    _last_cycle = float("-inf")
+
     def __init__(self, strip, red, green, blue):
         super().__init__(self._strobe)
         self.strip = strip
@@ -84,38 +92,33 @@ class Strobe(Animation):
         self.green = green
         self.blue = blue
 
+    def _sleep(self, seconds):
+        while seconds > 0 and not self.stopAnimation:
+            time.sleep(min(seconds, 0.1))
+            seconds -= 0.1
+
+    def _fill(self, color):
+        for i in range(self.strip.numPixels()):
+            self.strip.setPixelColor(i, color)
+        self.strip.show()
+
     def _strobe(self):
         try:
             if validate_rgb_values(self.red, self.green, self.blue):
-                color = Color(self.red, self.green, self.blue)
-                num_pixels = self.strip.numPixels()
+                pause = self.CYCLE_SECONDS - self.FLASHES * (self.ON_SECONDS + self.OFF_SECONDS)
                 self.animationStarted = True
+                self._sleep(Strobe._last_cycle + self.CYCLE_SECONDS - time.monotonic())
                 while not self.stopAnimation:
-                    for i in range(num_pixels):
+                    color = Color(*limit_white(self.strip, self.red, self.green, self.blue))
+                    Strobe._last_cycle = time.monotonic()
+                    for _ in range(self.FLASHES):
                         if self.stopAnimation:
                             break
-                        self.strip.setPixelColor(i, color)  # Set all pixels to the specified color
-                        self.strip.show()  # Update the LED strip
-                        time.sleep(.5)  # Pause for a short duration
-                        for _ in range(5):
-                            if self.stopAnimation:
-                                break
-                            for i in range(num_pixels):
-                                if self.stopAnimation:
-                                    break
-                                self.strip.setPixelColor(i, 0)  # Turn off all pixels
-                            self.strip.show()  # Update the LED strip
-                            time.sleep(.5)  # Pause for a short duration
-                            if self.stopAnimation:
-                                break
-                            for i in range(num_pixels):
-                                if self.stopAnimation:
-                                    break
-                                self.strip.setPixelColor(i, color)  # Turn on all pixels
-                            self.strip.show()  # Update the LED strip
-                            time.sleep(.5)  # Pause for a short duration
-                            if self.stopAnimation:
-                                break
+                        self._fill(color)
+                        time.sleep(self.ON_SECONDS)
+                        self._fill(0)
+                        time.sleep(self.OFF_SECONDS)
+                    self._sleep(pause)
             else:
                 return False
         except Exception:
