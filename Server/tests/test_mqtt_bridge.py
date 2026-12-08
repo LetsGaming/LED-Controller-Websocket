@@ -29,6 +29,9 @@ class FakeClient:
     def username_pw_set(self, username, password):
         self.calls.append(("login", username, password))
 
+    def reconnect_delay_set(self, min_delay, max_delay):
+        self.calls.append(("reconnect_delay", min_delay, max_delay))
+
     def connect_async(self, host, port):
         self.calls.append(("connect", host, port))
 
@@ -122,7 +125,7 @@ def wait_for(condition):
 
 def test_start_sets_the_will_before_connecting(setup):
     assert setup.client.calls == [
-        ("will", SERVER, "offline", True), ("connect", "broker", 1883), ("loop_start",)
+        ("will", SERVER, "offline", True), ("reconnect_delay", 1, 30), ("connect", "broker", 1883), ("loop_start",)
     ]
 
 

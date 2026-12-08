@@ -83,7 +83,7 @@ Two servers on one broker need different `base_topic` values.
 
 **Effect list.** `off` (solid colour) plus the effect labels, without `white` and `custom_color`.
 
-**State.** Always `state`. `brightness` if above 0. `color_mode: "rgb"` always; `color` if the strip reports one. `effect` is the label, or `off`.
+**State.** Always `state`. `brightness` if above 0. `color_mode: "rgb"` and `color` together, only if the strip reports a colour. `effect` is the label, or `off`.
 
 **Command mapping**, first match wins:
 

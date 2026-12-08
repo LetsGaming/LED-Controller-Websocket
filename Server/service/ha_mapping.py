@@ -55,10 +55,11 @@ def discovery_payload(strip: dict, base_topic: str, version: str) -> dict:
 
 
 def state_payload(state: dict) -> dict:
-    payload = {"state": "ON" if state["on"] else "OFF", "color_mode": "rgb"}
+    payload = {"state": "ON" if state["on"] else "OFF"}
     if state["brightness"] > 0:
         payload["brightness"] = state["brightness"]
     if state["rgb_color"] is not None:
+        payload["color_mode"] = "rgb"
         payload["color"] = dict(zip(HA_CHANNELS, state["rgb_color"]))
     effect = EFFECTS.get(state["effect"])
     payload["effect"] = effect.label if effect and effect.label in HA_EFFECTS else SOLID_EFFECT

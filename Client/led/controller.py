@@ -237,10 +237,17 @@ class LEDController():
         }
 
     def _remembered(self, name: str) -> dict:
-        try:
-            return validate_args(name, self._memory.get(name) if isinstance(name, str) else None)
-        except CatalogueError:
+        saved = self._memory.get(name) if isinstance(name, str) else None
+        if not isinstance(saved, dict):
             return {}
+        valid = {}
+        for key, value in saved.items():
+            try:
+                validate_args(name, {key: value})
+            except CatalogueError:
+                continue
+            valid[key] = value
+        return valid
 
     def _turn_on(self):
         name, args = self._effect, self._args

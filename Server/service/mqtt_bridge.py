@@ -59,6 +59,7 @@ class MqttBridge:
         client.will_set(self._server_topic, OFFLINE, retain=True)
         if self._settings.username:
             client.username_pw_set(self._settings.username, self._settings.password)
+        client.reconnect_delay_set(1, 30)
         # Before the connect, so that no strip can appear between the first publish and the subscription.
         self._hub.subscribe(self._on_strip_event)
         client.connect_async(self._settings.host, self._settings.port)

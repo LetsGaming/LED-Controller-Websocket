@@ -111,6 +111,7 @@ def test_effects(client):
     ("set_online_state", {"online": False}, "set_power", {"on": False}),
     ("set_brightness", {"brightness": 7}, "set_brightness", {"brightness": 7}),
     ("white", {}, "start_effect", {"effect": "white", "params": {}}),
+    ("blink", {"red": 1}, "start_effect", {"effect": "blink", "params": {"red": 1}}),
 ])
 def test_all_commands(client, hub, path, body, command, args):
     assert_all_ok(client.post(f"/led/all/{path}", json=body))
