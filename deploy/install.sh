@@ -266,6 +266,44 @@ protect_server_config() {
   chmod 640 "$config"
 }
 
+service_user_in_group() {
+  [[ " $(id -nG "$server_user" 2>/dev/null) " == *" $server_user "* ]]
+}
+
+# Dies for what would make protect_server_config fail, or leave the server unable to read its config.
+check_server_config() {
+  local config=$root/server/config.json
+  ((use_service)) || return 0
+  [[ ! -L $config ]] || die "$config is a symlink. Replace it with a file. Nothing changed."
+  [[ ${LED_SKIP_USER:-} != 1 ]] || return 0
+  id -u "$server_user" >/dev/null 2>&1 || return 0
+  service_user_in_group || die "user $server_user is not in group $server_user. Run: sudo groupadd -f $server_user && sudo usermod -aG $server_user $server_user. Nothing changed."
+}
+
+# An update from a version without this protection runs the old script, but the unit runs the new
+# one with --recover on each start. It must never stop that start.
+protect_config_on_start() {
+  local config=$root/server/config.json
+  ((use_service)) && [[ ! -L $root/server ]] || return 0
+  if [[ -L $config ]]; then
+    echo "warning: $config is a symlink, its owner and mode stay" >&2
+    return 0
+  fi
+  [[ -f $config ]] || return 0
+  if [[ ${LED_SKIP_USER:-} != 1 ]]; then
+    id -u "$server_user" >/dev/null 2>&1 && getent group "$server_user" >/dev/null || return 0
+    if ! service_user_in_group; then
+      echo "warning: user $server_user is not in group $server_user, $config stays as it is" >&2
+      return 0
+    fi
+    if ! chown "root:$server_user" "$config"; then
+      echo "warning: cannot change the owner of $config" >&2
+      return 0
+    fi
+  fi
+  chmod 640 "$config" || echo "warning: cannot change the mode of $config" >&2
+}
+
 fetch() {
   local url=$1 target=$2
   curl -fsSL --retry 3 --proto '=https,file' --proto-redir '=https' -o "$target" "$url" ||
@@ -515,6 +553,7 @@ main() {
   check_path LED_BIN_DIR "$bin_dir"
   [[ $health_seconds =~ ^[0-9]+$ ]] || die "LED_HEALTH_SECONDS must be a number"
 
+  if [[ $action == recover ]]; then protect_config_on_start; fi
   # The units run this on every start, so the normal case must not need the lock.
   if [[ $action == recover ]] && ! needs_recovery client && ! needs_recovery server; then
     return 0
@@ -560,11 +599,16 @@ main() {
       fi
     done
     ((${#changed[@]})) || die "there is no previous version to restore"
-    if [[ " ${changed[*]} " == *" server "* ]]; then ensure_server_user; fi
+    if [[ " ${changed[*]} " == *" server "* ]]; then
+      check_server_config
+      ensure_server_user
+    fi
     for part in "${changed[@]}"; do rollback_part "$part"; done
     ((!rollback_failed)) || die "restored, but not every service is up"
     return 0
   fi
+
+  if [[ " ${parts[*]} " == *" server "* ]]; then check_server_config; fi
 
   work=$(mktemp -d "$root/.tmp.XXXXXX")
   local download_url=$release_base/latest/download
