@@ -6,7 +6,28 @@ from api.catalogue import EFFECTS, CatalogueError
 
 SOLID_EFFECT = "off"
 SOLID_NAME = "custom_color"
-HA_EFFECTS = {effect.label: name for name, effect in EFFECTS.items() if name not in ("white", SOLID_NAME)}
+# Home Assistant shows effects as one flat, unsearchable list, so a group prefix and this order are the only structure.
+EFFECT_NAMES = {
+    "color_chase": "Moving: Color Chase",
+    "color_wipe": "Moving: Color Wipe",
+    "random_bounce": "Moving: Random Bounce",
+    "color_ripple": "Moving: Ripple",
+    "scanner_effect": "Moving: Scanner",
+    "theater_chase": "Moving: Theater Chase",
+    "yoyo_theater": "Moving: Yoyo",
+    "blink": "Pulsing: Blink",
+    "breathing_effect": "Pulsing: Breathing",
+    "fade": "Pulsing: Fade",
+    "sparkle": "Pulsing: Sparkle",
+    "strobe": "Pulsing: Strobe",
+    "rainbow_bounce": "Rainbow: Bounce",
+    "rainbow_comet": "Rainbow: Comet",
+    "custom_rainbow_cycle": "Rainbow: Custom Colors",
+    "rainbow_cycle": "Rainbow: Cycle",
+    "theater_chase_rainbow": "Rainbow: Theater Chase",
+    "custom_fill": "Static: Partial Fill",
+}
+HA_EFFECTS = {label: name for name, label in EFFECT_NAMES.items()}
 # The channels that a single picked colour sets. Effects of other colour kinds cannot be recoloured.
 COLOR_PARAMS = {"one": ("red", "green", "blue"), "two": ("from_red", "from_green", "from_blue")}
 HA_CHANNELS = ("r", "g", "b")
@@ -61,8 +82,7 @@ def state_payload(state: dict) -> dict:
     if state["rgb_color"] is not None:
         payload["color_mode"] = "rgb"
         payload["color"] = dict(zip(HA_CHANNELS, state["rgb_color"]))
-    effect = EFFECTS.get(state["effect"])
-    payload["effect"] = effect.label if effect and effect.label in HA_EFFECTS else SOLID_EFFECT
+    payload["effect"] = EFFECT_NAMES.get(state["effect"], SOLID_EFFECT)
     return payload
 
 

@@ -66,9 +66,11 @@ Each client has its own sunset schedule. For a strip that HA controls, set `suns
 | Effect `off` | Solid colour |
 | Pick a colour during an effect with one colour | The effect continues in the new colour |
 | Pick a colour during `Fade` | The new colour replaces the first colour of the fade |
-| Pick a colour during an effect without a colour, or during `Custom Rainbow Cycle` | The strip changes to a solid colour |
+| Pick a colour during an effect without a colour, or during `Rainbow: Custom Colors` | The strip changes to a solid colour |
 
-`Custom Rainbow Cycle` has a list of colours, so one picked colour cannot change it.
+`Rainbow: Custom Colors` has a list of colours, so one picked colour cannot change it.
+
+The effect names start with their group: `Moving`, `Pulsing`, `Rainbow` or `Static`. The web GUI shows other names for the same effects.
 
 Set effect parameters (speed, tail length, second colour, colour list and so on) in the web GUI. HA has no controls for them.
 
