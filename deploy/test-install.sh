@@ -608,6 +608,7 @@ assert_json() {
 }
 dropin=$LED_UNIT_DIR/led-client.service.d/10-name.conf
 fresh
+# shellcheck disable=SC2016 # literal $a, not a variable
 strip_name='living room "x" $a %b \c'
 installer client --server 10.0.0.7 --server-port 9000 --leds 150 --pin 12 --name "$strip_name" --no-schedule --no-system --reboot ||
   fail "install with options"
@@ -619,6 +620,7 @@ assert_json sunset_provider.disable_provider true
 assert_json other.keep 1
 [[ $(sed -n 1p "$dropin") == '[Service]' ]] || fail "wrong drop-in header"
 ! grep -q ExecStart "$dropin" || fail "the drop-in copies ExecStart"
+# shellcheck disable=SC2016 # literal $a, not a variable
 grep -Fxq 'Environment="LED_NAME=living room \"x\" $a %%b \\c"' "$dropin" ||
   fail "wrong name in the drop-in: $(cat "$dropin")"
 grep -qx "daemon-reload" "$FAKE_STATE/calls" || fail "no daemon-reload"
@@ -733,6 +735,7 @@ installer client || fail "re-run without options"
 [[ ! -e $client/.config.json.leftover ]] || fail "leftover not swept"
 installer client --leds 20 || fail "re-run with options"
 grep -q "restart: sudo systemctl restart led-client" "$work/log" || fail "no restart hint"
+! grep -q "the service runs" "$work/log" || fail "two messages about the running service"
 ! grep -q "^restart " "$FAKE_STATE/calls" || fail "the installer restarted the service"
 
 echo "client options: no readable tty keeps the template and warns"
@@ -745,7 +748,7 @@ LED_TTY=$work/missing installer client --server 1.1.1.1 || fail "install with a 
 ! grep -q WARNING "$work/log" || fail "warning although a server was given"
 
 reset_boot() {
-  rm -rf "$work/boot" "$LED_MODPROBE_DIR"
+  rm -rf "${work:?}/boot" "${LED_MODPROBE_DIR:?}"
   mkdir -p "$work/boot"
   if (($#)); then printf '%s\n' "$@" >"$LED_BOOT_CONFIG"; fi
 }
@@ -753,7 +756,7 @@ count_lines() { grep -c -- "$1" "$2" || true; }
 backup=$LED_BOOT_CONFIG.led-backup
 blacklist=$LED_MODPROBE_DIR/snd-blacklist.conf
 no_leftovers() {
-  [[ $(ls "$work/boot" | grep -vc -e '^config.txt$' -e '^config.txt.led-backup$' || true) == 0 ]] ||
+  [[ -z $(find "$work/boot" -mindepth 1 ! -name config.txt ! -name config.txt.led-backup) ]] ||
     fail "temp files left in the boot directory"
 }
 
@@ -1066,6 +1069,18 @@ fresh
 installer client --reboot || fail "install"
 [[ ! -e $FAKE_STATE/reboot ]] || fail "rebooted without a server address"
 grep -q "not rebooting" "$work/log" || fail "no message"
+
+echo "system: the messages say what is true"
+fresh
+printf '%s\n' '' '' '' '' '' >"$work/tty"
+LED_TTY=$work/tty installer client || fail "install with empty answers"
+grep -q "no server address was entered" "$work/log" || fail "no message after empty answers"
+! grep -q "none could be asked" "$work/log" || fail "claims nobody was asked"
+grep -q "template address until it is set" "$work/log" || fail "no template address note"
+fresh
+installer client --no-service || fail "install without service"
+grep -q "WARNING: no server address was given\." "$work/log" || fail "no message for --no-service"
+! grep -q "none could be asked" "$work/log" || fail "wrong message for --no-service"
 
 echo "system: the start decision reads config.json"
 reset_boot 'dtparam=audio=off'

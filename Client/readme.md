@@ -21,15 +21,19 @@ Use this if you do not want the installer to change the system. Do the steps of 
    sudo bash install.sh client --no-system
    ```
 
+   The installer asks up to three questions (server address, number of LEDs, name). Press Enter to skip one. Give the options instead to avoid the questions.
+
    The installer fails if `python3-venv` is missing: run `sudo apt install python3-venv` and run it again. pip compiles `rpi_ws281x` from source if it finds no ready package. Then it needs a C compiler and the Python headers: `sudo apt install build-essential python3-dev`.
 
-2. Edit the settings. At least set `websocket.server_address`, `websocket.server_port`, `strip.LED_COUNT`, `strip.LED_PIN` and `sunset_provider` (see [config.json](#configjson)):
+2. Edit the settings, unless you answered the questions. At least set `websocket.server_address`, `websocket.server_port`, `strip.LED_COUNT`, `strip.LED_PIN` and `sunset_provider` (see [config.json](#configjson)):
 
    ```bash
    sudo nano /opt/led-controller/client/config.json
    ```
 
-3. Turn the onboard audio off, because it blocks GPIO 18 ([Hardware](#hardware)). Save the boot config first, then set `dtparam=audio=off` (replace `dtparam=audio=on`) in `/boot/firmware/config.txt` (older systems: `/boot/config.txt`):
+3. Optional: set the strip name with a [drop-in](../docs/pi-operation.md#change-the-service). The `--name` option and the drop-in need a client release that supports `LED_NAME` (this release or newer).
+
+4. Turn the onboard audio off, because it blocks GPIO 18 ([Hardware](#hardware)). With `--no-system` the installer leaves the audio on until you do this step. Do it after the settings above, because the last command reboots the Pi. Save the boot config first, then set `dtparam=audio=off` (replace `dtparam=audio=on`) in `/boot/firmware/config.txt` (older systems: `/boot/config.txt`):
 
    ```bash
    sudo cp /boot/firmware/config.txt /boot/firmware/config.txt.led-backup
@@ -37,8 +41,6 @@ Use this if you do not want the installer to change the system. Do the steps of 
    echo "blacklist snd_bcm2835" | sudo tee -a /etc/modprobe.d/snd-blacklist.conf
    sudo reboot
    ```
-
-4. Optional: set the strip name with a [drop-in](../docs/pi-operation.md#change-the-service).
 
 5. After the reboot, start the service if it is not running:
 

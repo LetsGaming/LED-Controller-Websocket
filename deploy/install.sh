@@ -72,6 +72,8 @@ prepare_system=0
 apt_updated=0
 reboot_needed=0
 boot_failed=0
+asked_server=0
+restart_hinted=0
 boot_tmp=
 work=
 created_root=
@@ -531,13 +533,22 @@ prepare_client_options() {
   if ((use_service)) && [[ -z ${opt[name]:-} ]]; then need_name=1; fi
   if { [[ -z ${opt[server]:-} || -z ${opt[leds]:-} ]] || ((need_name)); } && (exec 8<"$tty") 2>/dev/null; then
     exec 8<"$tty"
-    [[ -n ${opt[server]:-} ]] || ask server "LED controller server address (host or IP): "
+    if [[ -z ${opt[server]:-} ]]; then
+      asked_server=1
+      ask server "LED controller server address (host or IP): "
+    fi
     [[ -n ${opt[leds]:-} ]] || ask leds "Number of LEDs on the strip (Enter keeps the template value): "
     if ((need_name)); then ask name "Name of this strip (Enter uses the host name): "; fi
     exec 8<&-
   fi
   [[ -n ${opt[server]:-} ]] || {
-    echo "WARNING: no server address was given and none could be asked for." >&2
+    if ((!use_service)); then
+      echo "WARNING: no server address was given." >&2
+    elif ((asked_server)); then
+      echo "WARNING: no server address was entered." >&2
+    else
+      echo "WARNING: no server address was given and none could be asked for." >&2
+    fi
     echo "WARNING: $config keeps the template address. Set websocket.server_address there." >&2
   }
 }
@@ -633,7 +644,7 @@ apply_client_config() {
 
 # The unit file is not copied, so a later release can change its ExecStart.
 write_client_name() {
-  local dropin_dir escaped bs='\'
+  local dropin_dir escaped bs=$'\\'
   dropin_dir=$unit_dir/$(unit_name client).d
   escaped=${opt[name]//"$bs"/"$bs$bs"}
   escaped=${escaped//\"/"$bs\""}
@@ -670,6 +681,7 @@ configure_part() {
   if [[ $part == client && $command == client ]] && has_config_options &&
     [[ $(service_state client) != inactive ]]; then
     log "client: the running service still has the old settings. restart: sudo systemctl restart $(unit_name client)"
+    restart_hinted=1
   fi
   if [[ $command == "$part" ]]; then "$systemctl" enable "$(unit_name "$part")"; fi
 }
@@ -804,6 +816,7 @@ make_backup() {
 # Only lines before the first section and inside [all] count. A line in [pi4] applies to that board alone,
 # so dtparam=audio=off there does not free the pin and dtparam=audio=on there is left alone.
 # LC_ALL=C makes a BOM match by bytes. BINMODE keeps the carriage returns with an awk built for Windows. With emit=0 it prints "<mode> <bytes of replaced lines>", with emit=1 the new file. Line endings and a BOM stay.
+# shellcheck disable=SC2016 # awk program text, the $ belong to awk
 audio_awk='
 BEGIN { bom = "\357\273\277"; eff = 1 }
 {
@@ -1005,11 +1018,18 @@ finish_client() {
     else
       log "reboot now: sudo reboot"
     fi
+    if ((!known)); then
+      log "client: no server address is set. After a reboot the client connects to the template address until you set websocket.server_address in $config."
+    fi
     return 0
   fi
   case $state in
     active)
-      log "client: the service runs. Log: journalctl -u $unit -f"
+      if ((restart_hinted)); then
+        log "client: log: journalctl -u $unit -f"
+      else
+        log "client: the service runs. Log: journalctl -u $unit -f"
+      fi
       return 0
       ;;
     inactive | failed) need_start=1 ;;
@@ -1017,6 +1037,7 @@ finish_client() {
   if ((need_start && !known)); then
     log "client: the service is enabled and not started, because no server address is set."
     log "client: set websocket.server_address in $config, then: sudo systemctl start $unit"
+    log "client: after a reboot the client connects to the template address until it is set."
     return 0
   fi
   # A unit that hit its start limit refuses to start until the failed state is cleared.
