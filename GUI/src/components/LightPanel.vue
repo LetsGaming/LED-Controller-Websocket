@@ -9,7 +9,6 @@
         :revision="revision"
         @pick="(next) => send('custom_color', colorParams('', next))"
       />
-      <slot />
     </template>
 
     <template v-else>
@@ -22,10 +21,7 @@
         :params="previewParams"
         :disabled="disabled"
         @select="select"
-      >
-        <slot />
-      </EffectList>
-      <slot v-if="failed || !effects" />
+      />
 
       <div v-if="spec" :key="spec.name" class="params">
         <div
@@ -58,6 +54,8 @@
         />
       </div>
     </template>
+
+    <div class="messages"><slot /></div>
   </div>
 </template>
 
@@ -136,5 +134,23 @@ function change(patch: Record<string, unknown>): void {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--led-space-3);
+}
+
+.messages {
+  position: sticky;
+  bottom: var(--ion-safe-area-bottom, 0px);
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--led-space-2);
+  max-height: var(--led-messages-max);
+  overflow-y: auto;
+  padding: var(--led-space-2) 0;
+  background: var(--led-bg);
+}
+
+/* Without this, the empty wrapper still takes a grid gap. */
+.messages:empty {
+  display: none;
 }
 </style>

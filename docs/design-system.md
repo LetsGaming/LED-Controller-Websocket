@@ -60,7 +60,7 @@ Measured contrast (dark / light): text on surface 15.33 / 17.82; muted on surfac
 | Effect colors | swatches: one set, or a start and an end set | Defaults come from the GUI, see below. |
 | Color list | 2 to 8 native color inputs, each with a remove button, and Add color | Only for effects that take a list. |
 | All power | two outlined buttons: All on, All off | Only on All strips. There is no single shared state to toggle. |
-| Message | inline under the control, problem plus next step | No toast for success. |
+| Message | inline under the control, problem plus next step | No toast for success. A color or effect failure is the last item of the panel and sticks to the bottom of the screen, at most 40% of the viewport high, with its own scroll. |
 | Primary button | filled | At most one per view. |
 
 ## Layout

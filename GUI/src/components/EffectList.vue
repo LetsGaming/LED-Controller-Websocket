@@ -6,7 +6,6 @@
         <strong>{{ strings.selectedEffect(current.group, current.title) }}</strong>
         <span v-if="current.description" class="led-note">{{ current.description }}</span>
       </div>
-      <slot />
       <div class="filter" role="group" :aria-label="strings.filter">
         <button
           v-for="option in filters"
@@ -172,8 +171,9 @@ const color = computed(() => {
   width: 100%;
   height: 100%;
   padding: var(--led-space-2);
-  /* Keeps a focused tile clear of the sticky block. */
+  /* Keeps a focused tile clear of the sticky block above and the messages below. */
   scroll-margin-top: calc(var(--led-target) * 6);
+  scroll-margin-bottom: var(--led-messages-max);
   background: var(--led-surface);
   text-align: start;
 }
