@@ -88,7 +88,7 @@ A strip shows `unavailable` if it is not connected to the server, or if the serv
 
 ## Remove a strip
 
-The server publishes only connected strips, and the broker keeps what it published. A retired strip stays in HA until you clear it. Disconnect the strip first. The server refuses to clear a connected strip, because it would publish itself again. This is untested with a real HA.
+The server publishes only connected strips, and the broker keeps what it published. A retired strip stays in HA until you clear it. Disconnect the strip first. The server refuses to clear a connected strip, because it would publish itself again. "removed" in the reply means the clear messages were handed to the MQTT client. With the broker down they are queued, not confirmed. This is untested with a real HA.
 
 With the API (`<id>` is the ID of the strip, as in `GET /led/strips`):
 

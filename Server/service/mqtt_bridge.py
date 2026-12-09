@@ -18,6 +18,7 @@ OFFLINE = "offline"
 # A command to an unresponsive strip takes seconds, and older ones are stale by then.
 MAX_PENDING_COMMANDS = 5
 MAX_LOGGED_ERROR = 200
+MAX_FORGOTTEN = 1000
 
 
 class StripConnected(Exception):
@@ -55,6 +56,9 @@ class MqttBridge:
         # order and a slow strip from delaying the others.
         self._pending: dict[str, deque[bytes]] = {}
         self._overflowed: set[str] = set()
+        # The hub notifies a disconnect after it dropped the strip, so a forget can come between the two.
+        # Insertion order lets the oldest entry go first.
+        self._forgotten: dict[str, None] = {}
         self._server_topic = f"{settings.base_topic}/{SERVER_TOPIC_ID}/availability"
         self._status_topic = f"{settings.discovery_prefix}/status"
 
@@ -98,6 +102,10 @@ class MqttBridge:
                 self._topic(strip_id, "state"),
             ):
                 self._client.publish(topic, b"", qos=1, retain=True)
+            self._forgotten.pop(strip_id, None)
+            self._forgotten[strip_id] = None
+            while len(self._forgotten) > MAX_FORGOTTEN:
+                del self._forgotten[next(iter(self._forgotten))]
 
     def _discovery_topic(self, strip_id: str) -> str:
         return f"{self._settings.discovery_prefix}/device/ledctl_{topic_id(strip_id)}/config"
@@ -128,13 +136,17 @@ class MqttBridge:
         # The hub thread is the only writer of strip states, so the given strip is the latest one.
         with self._lock:
             if event == "connected":
+                self._forgotten.pop(strip["id"], None)
                 self._publish_strip(strip)
             elif event == "changed":
                 self._publish_state(strip)
             else:
                 if strip["id"] in self._pending:
                     self._pending[strip["id"]].clear()
-                self._publish(self._topic(strip["id"], "availability"), OFFLINE)
+                if strip["id"] in self._forgotten:
+                    del self._forgotten[strip["id"]]
+                else:
+                    self._publish(self._topic(strip["id"], "availability"), OFFLINE)
 
     def _on_connect(self, client, userdata, flags, reason_code, properties) -> None:
         if reason_code.is_failure:
