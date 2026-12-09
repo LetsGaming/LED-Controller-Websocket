@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from service.mqtt_bridge import MqttBridge, MqttSettings
+from service.mqtt_bridge import BridgeDisabled, MqttBridge, MqttSettings, StripConnected
 from websocket.strip_hub import StripTimeout, UnknownStrip
 
 STATE = {"on": True, "brightness": 128, "rgb_color": [1, 2, 3], "effect": None, "params": {}}
@@ -22,6 +22,7 @@ class FakeClient:
     def __init__(self):
         self.calls = []
         self.published = []
+        self.qos = []
 
     def will_set(self, topic, payload, qos=0, retain=False):
         self.calls.append(("will", topic, payload, retain))
@@ -40,6 +41,7 @@ class FakeClient:
 
     def publish(self, topic, payload=None, qos=0, retain=False):
         self.published.append((topic, payload, retain))
+        self.qos.append(qos)
 
     def subscribe(self, topics):
         self.calls.append(("subscribe", [topic for topic, _ in topics]))
@@ -327,3 +329,53 @@ def test_logged_command_error_is_truncated(setup, caplog):
     wait_for(lambda: setup.client.published)
     [record] = caplog.records
     assert len(record.getMessage()) < 300
+
+
+def test_forget_clears_the_three_topics_of_a_strip(setup):
+    setup.hub.connected.pop("a")
+    setup.client.published.clear()
+    setup.client.qos.clear()
+
+    setup.bridge.forget("a")
+
+    assert setup.client.published == [
+        ("homeassistant/device/ledctl_a/config", b"", True),
+        ("ledctl/a/availability", b"", True),
+        ("ledctl/a/state", b"", True),
+    ]
+    assert setup.client.qos == [1, 1, 1]
+
+
+def test_forget_uses_the_safe_topic_id(setup):
+    setup.bridge.forget("a/b c")
+
+    topics = [topic for topic, _, _ in setup.client.published[-3:]]
+    assert all("a/b c" not in topic for topic in topics)
+    assert topics[1].startswith("ledctl/a_b_c-") and topics[1].endswith("/availability")
+
+
+def test_forget_refuses_a_connected_strip(setup):
+    before = list(setup.client.published)
+
+    with pytest.raises(StripConnected):
+        setup.bridge.forget("a")
+
+    assert setup.client.published == before
+
+
+def test_forget_of_an_unknown_strip_still_clears(setup):
+    setup.client.published.clear()
+
+    setup.bridge.forget("never-seen")
+
+    assert len(setup.client.published) == 3
+
+
+def test_forget_fails_after_stop(setup):
+    setup.bridge.stop()
+    setup.client.published.clear()
+
+    with pytest.raises(BridgeDisabled):
+        setup.bridge.forget("gone")
+
+    assert setup.client.published == []

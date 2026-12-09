@@ -13,6 +13,7 @@ There is no authentication. See the security section of the [README](../README.m
 | `POST /led/strips/<id>/power` | `{"on": bool}` | 200 `{"data": Strip}` |
 | `POST /led/strips/<id>/brightness` | `{"brightness": 0..255}` | 200 `{"data": Strip}` |
 | `POST /led/strips/<id>/effect` | `{"effect": str, "params": {}, "brightness": 0..255}` | 200 `{"data": Strip}` |
+| `DELETE /led/strips/<id>/home-assistant` | | 200 `{"data": {"removed": true}}` |
 | `GET /led/effects` | | 200 `{"data": [Effect]}` |
 | `POST /led/all/set_online_state` | `{"online": bool}` | 200 `{"results": [Result]}` |
 | `POST /led/all/set_brightness` | `{"brightness": 0..255}` | 200 `{"results": [Result]}` |
@@ -23,6 +24,7 @@ There is no authentication. See the security section of the [README](../README.m
 - `brightness` of the effect route is optional. If you omit it, the brightness does not change.
 - Brightness and effect commands turn on a strip that is off.
 - The server waits up to 5 seconds for the reply of a strip.
+- `DELETE /led/strips/<id>/home-assistant` clears the retained MQTT topics of a retired strip (discovery, availability and state). It works for an ID that is not connected, also one that was never published. See [Home Assistant](home-assistant.md#remove-a-strip).
 
 ```bash
 curl -X POST http://localhost:5000/led/all/blink \
@@ -65,9 +67,11 @@ An error response is `{"error": {"code": str, "message": str}}`.
 | 404 | `unknown_strip` | no connected strip has this ID |
 | 404 | `not_found` | no such route |
 | 405 | `method_not_allowed` | wrong method |
+| 409 | `strip_connected` | the strip to clear from Home Assistant is connected |
 | 413 | `invalid_body` | body over 64 KiB |
 | 500 | `internal` | unexpected server error |
 | 502 | `strip_error` | the strip rejected the command, or disconnected before it replied |
+| 503 | `mqtt_disabled` | the MQTT bridge is not running |
 | 504 | `strip_timeout` | no reply from the strip in time |
 
 The `/led/all` routes answer 200 when the request is valid. A failure of one strip is in its `Result`, with code `unknown_strip`, `strip_timeout`, `strip_error` or `internal`.
