@@ -31,6 +31,8 @@ fail() {
 
 cat >"$LED_PYTHON" <<'FAKE'
 #!/usr/bin/env bash
+[[ $1 == -I ]] || exit 3
+shift
 if [[ $1 == -c ]]; then
   [[ -z ${FAKE_PYTHON_OLD:-} ]]
   exit
@@ -39,6 +41,8 @@ fi
 mkdir -p "$3/bin"
 cat >"$3/bin/python" <<'PY'
 #!/usr/bin/env bash
+[[ ${1:-} == -I ]] || exit 3
+shift
 [[ ${1:-} != -m || -z ${FAKE_PIP_FAIL:-} ]]
 PY
 printf '#!%s/bin/python\n' "$3" >"$3/bin/pip"
@@ -545,6 +549,10 @@ bad_option "name" client --name ""
 bad_option "name" client --name "$long_name"
 bad_option "name" client --name $'a\nb'
 bad_option "needs a value" client --server
+bad_option "needs a value" client --name --leds
+bad_option "server address" client --server -x
+bad_option "server address" client --server ::1
+bad_option "server address" client --server a:b
 bad_option "unknown argument" client --bogus
 bad_option "only work with" server --leds 5
 bad_option "only work with" --leds 5
@@ -578,9 +586,10 @@ assert_json strip.LED_COUNT 150
 assert_json strip.LED_PIN 12
 assert_json sunset_provider.disable_provider true
 assert_json other.keep 1
-[[ $(sed -n 1,2p "$dropin") == $'[Service]\nExecStart=' ]] || fail "drop-in does not reset ExecStart"
-grep -Fxq 'ExecStart='"$client"'/.venv/bin/python main.py --name "living room \"x\" $$a %%b \\c"' "$dropin" ||
-  fail "wrong ExecStart in the drop-in: $(cat "$dropin")"
+[[ $(sed -n 1p "$dropin") == '[Service]' ]] || fail "wrong drop-in header"
+! grep -q ExecStart "$dropin" || fail "the drop-in copies ExecStart"
+grep -Fxq 'Environment="LED_NAME=living room \"x\" $a %%b \\c"' "$dropin" ||
+  fail "wrong name in the drop-in: $(cat "$dropin")"
 grep -qx "daemon-reload" "$FAKE_STATE/calls" || fail "no daemon-reload"
 
 echo "client options: a re-run updates the config and keeps owner, mode and other keys"
@@ -599,10 +608,10 @@ assert_json extra.mine '"yes"'
 assert_json sunset_provider.disable_provider true
 [[ $(stat -c %u:%g "$client/config.json") == "$owner_before" ]] || fail "owner changed"
 ((!modes_work)) || [[ $(stat -c %a "$client/config.json") == 640 ]] || fail "mode changed"
-grep -Fq -- '--name "living room' "$dropin" || fail "re-run lost the name"
+grep -Fq 'LED_NAME=living room' "$dropin" || fail "re-run lost the name"
 [[ -z $(find "$client" -maxdepth 1 -name '.config.json.*') ]] || fail "temp file left behind"
 installer client --name plain || fail "re-run with a name"
-grep -Fxq 'ExecStart='"$client"'/.venv/bin/python main.py --name "plain"' "$dropin" || fail "name not replaced"
+grep -Fxq 'Environment="LED_NAME=plain"' "$dropin" || fail "name not replaced"
 
 echo "client options: a bad value on a re-run changes nothing"
 before=$(snapshot)
@@ -615,7 +624,7 @@ fresh
 LED_TTY=$work/tty installer client || fail "install with answers"
 assert_json websocket.server_address '"10.1.1.1"'
 assert_json strip.LED_COUNT 50
-grep -Fxq 'ExecStart='"$client"'/.venv/bin/python main.py --name "my strip"' "$dropin" || fail "asked name not used"
+grep -Fxq 'Environment="LED_NAME=my strip"' "$dropin" || fail "asked name not used"
 printf '10.9.9.9\n99\nother\n' >"$work/tty"
 LED_TTY=$work/tty installer client || fail "re-run"
 assert_json websocket.server_address '"10.1.1.1"'
@@ -626,7 +635,7 @@ printf '77\n' >"$work/tty"
 LED_TTY=$work/tty installer client --server 1.2.3.4 --name given || fail "install with some options"
 assert_json websocket.server_address '"1.2.3.4"'
 assert_json strip.LED_COUNT 77
-grep -Fq -- '--name "given"' "$dropin" || fail "given name not used"
+grep -Fxq 'Environment="LED_NAME=given"' "$dropin" || fail "given name not used"
 
 echo "client options: answers are read from the tty when the script comes from a pipe"
 fresh
@@ -636,6 +645,64 @@ assert_json websocket.server_address '"10.2.2.2"'
 assert_json strip.LED_COUNT 300
 [[ ! -e $dropin ]] || fail "an empty name made a drop-in"
 grep -q "server address must be" "$work/log" || fail "no message for a bad answer"
+
+echo "client options: an empty server answer is asked once more"
+fresh
+printf '\n10.3.3.3\n\n\n' >"$work/tty"
+LED_TTY=$work/tty installer client || fail "install with a second try"
+assert_json websocket.server_address '"10.3.3.3"'
+grep -q "Enter it, or press Enter again" "$work/log" || fail "no second question"
+
+echo "client options: --no-service does not ask for a name"
+fresh
+printf '10.4.4.4\n\nunasked\n' >"$work/tty"
+LED_TTY=$work/tty installer client --no-service || fail "install without service"
+assert_json websocket.server_address '"10.4.4.4"'
+! grep -q "Name of this strip" "$work/log" || fail "asked for a name without the service"
+
+echo "client options: a name may start with a dash, an IPv6 address needs brackets"
+fresh
+installer client --server '[::1]' --name -lamp || fail "install with a dash name"
+assert_json websocket.server_address '"[::1]"'
+grep -Fxq 'Environment="LED_NAME=-lamp"' "$dropin" || fail "dash name not written"
+
+echo "client options: a hostile json.py in the current directory is not imported"
+fresh
+mkdir -p "$work/hostile"
+echo 'open("pwned", "w").close()' >"$work/hostile/json.py"
+(cd "$work/hostile" && installer client --leds 5) || fail "install from a hostile directory"
+[[ ! -e $work/hostile/pwned ]] || fail "json.py of the current directory was imported"
+assert_json strip.LED_COUNT 5
+
+echo "client options: a config edit that fails changes nothing"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$work/badpy"
+chmod +x "$work/badpy"
+fresh
+rm -rf "$LED_ROOT" "$LED_BIN_DIR" "$LED_UNIT_DIR" "$FAKE_STATE"
+if LED_CONFIG_PYTHON=$work/badpy installer client --leds 5; then fail "failed edit accepted on a first install"; fi
+grep -q "Nothing changed" "$work/log" || fail "no message for a failed edit"
+[[ ! -e $LED_ROOT && ! -e $LED_BIN_DIR && ! -e $LED_UNIT_DIR ]] || fail "failed edit left files"
+fresh
+installer client || fail "install"
+latest v2.0.0
+before=$(snapshot)
+if LED_CONFIG_PYTHON=$work/badpy installer client --leds 5; then fail "failed edit accepted on an update"; fi
+[[ $(snapshot) == "$before" ]] || fail "failed edit changed files on an update"
+assert_version "$client" v1.0.0
+assert_clean
+latest v1.0.0
+
+echo "client options: a running service is told to restart, and leftovers are swept"
+fresh
+installer client --server 10.5.5.5 || fail "install"
+touch "$client/.config.json.leftover"
+echo active >"$FAKE_STATE/client"
+installer client || fail "re-run without options"
+! grep -q "restart:" "$work/log" || fail "restart hint without options"
+[[ ! -e $client/.config.json.leftover ]] || fail "leftover not swept"
+installer client --leds 20 || fail "re-run with options"
+grep -q "restart: sudo systemctl restart led-client" "$work/log" || fail "no restart hint"
+! grep -q "^restart " "$FAKE_STATE/calls" || fail "the installer restarted the service"
 
 echo "client options: no readable tty keeps the template and warns"
 fresh
