@@ -61,7 +61,7 @@ This restores the previous version of only the parts that the last update change
 
 ## Change the service
 
-Each update overwrites the unit files. Do not edit them. Put changes in a systemd drop-in. For example, to set the strip name:
+Each update overwrites the unit files. Do not edit them. Put changes in a systemd drop-in. The installer does this for the strip name: `sudo bash install.sh client --name "Living room"` writes `/etc/systemd/system/led-client.service.d/10-name.conf`. To do the same by hand:
 
 ```bash
 sudo systemctl edit led-client
@@ -71,11 +71,38 @@ Enter this, save, and then run `sudo systemctl restart led-client`:
 
 ```ini
 [Service]
-ExecStart=
-ExecStart=/opt/led-controller/client/.venv/bin/python main.py --name "Living room"
+Environment="LED_NAME=Living room"
 ```
 
-The empty `ExecStart=` removes the original command.
+The client reads `--name` first, then `LED_NAME`, then the host name. You can also give `--name` in an `ExecStart=` override, but then the drop-in holds a copy of the start command and later releases cannot change it. Use `LED_NAME` instead.
+
+An install from before the one-command setup can have a `10-name.conf` with an `ExecStart=` line. Delete that file, run `sudo systemctl daemon-reload` and run the installer again with `--name`.
+
+## Run the client installer again
+
+```bash
+sudo bash install.sh client --leds 144 --pin 18
+```
+
+- The options replace those values in `config.json`. All other keys stay. Nothing is asked: questions are only for a first install.
+- A version that is already installed is not installed again. The installer only applies the options and the system step.
+- A boot setting that is already in place is not changed. The backup `config.txt.led-backup` is kept as it is, so it always holds the file from before the first change.
+- `--name` writes the drop-in again. Without `--name`, the drop-in stays.
+- A running service is not restarted. The installer prints the command: `sudo systemctl restart led-client`.
+- If the boot settings changed in this run, the installer does not start the service. It asks for a reboot (`--reboot` does it, if a server address is known).
+- If a boot step fails, the installer warns, does not start the service, does not reboot and exits with an error. Fix the boot settings and run it again.
+
+`sudo led-update` never changes the boot settings, packages or the name, and it takes no client options.
+
+## Undo the system changes
+
+The installer changes three things outside `/opt/led-controller`. None of this is tested on hardware.
+
+1. The boot config (`/boot/firmware/config.txt`, or `/boot/config.txt`): copy the backup back with `sudo cp /boot/firmware/config.txt.led-backup /boot/firmware/config.txt`.
+2. `/etc/modprobe.d/snd-blacklist.conf`: delete the line `blacklist snd_bcm2835`, or the file if it holds nothing else.
+3. The drop-in `/etc/systemd/system/led-client.service.d/10-name.conf`: delete it, then run `sudo systemctl daemon-reload` and `sudo systemctl restart led-client`.
+
+Reboot after step 1 or 2. Packages that apt installed stay. Run the installer with `--no-system` to keep it away from the boot settings and apt.
 
 ## Move from a cloned install
 
