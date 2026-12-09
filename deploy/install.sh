@@ -24,6 +24,11 @@ client options (applied to config.json on every run that gives them):
   --reboot             reboot at the end if the boot settings changed
   --no-system          do not use apt and do not change boot settings
   Missing values are asked for on a first install, when the terminal can be read.
+  Without --no-system and --no-service, the client install also does this:
+    installs python3-venv, build-essential and python3-dev with apt, only when needed;
+    turns the audio output off (dtparam=audio=off, blacklist snd_bcm2835) to free GPIO 18;
+    starts the service, or enables it and asks for a reboot if the boot settings changed.
+  The audio change follows general rpi_ws281x guidance and is not tested on hardware.
 
 environment, for tests:
   LED_ROOT             install root (default /opt/led-controller); setting it also drops the root check
@@ -36,6 +41,11 @@ environment, for tests:
   LED_HEALTH_SECONDS   how long a started service must stay up (default 15)
   LED_TTY              file the answers are read from (default /dev/tty)
   LED_CONFIG_PYTHON    python that edits config.json (default: the client venv)
+  LED_APT              apt-get command (default apt-get)
+  LED_BOOT_CONFIG      boot config file (default /boot/firmware/config.txt, else /boot/config.txt)
+  LED_MODPROBE_DIR     directory for snd-blacklist.conf (default /etc/modprobe.d)
+  LED_REBOOT           reboot command (default: systemctl reboot)
+  LED_JOURNALCTL       journalctl command (default journalctl)
 EOF
 }
 
@@ -48,10 +58,18 @@ systemctl=${LED_SYSTEMCTL:-systemctl}
 python=${LED_PYTHON:-python3}
 health_seconds=${LED_HEALTH_SECONDS:-15}
 tty=${LED_TTY:-/dev/tty}
+apt=${LED_APT:-apt-get}
+modprobe_dir=${LED_MODPROBE_DIR:-/etc/modprobe.d}
+journalctl=${LED_JOURNALCTL:-journalctl}
+read -ra reboot_cmd <<<"${LED_REBOOT:-$systemctl reboot}"
 server_user=led
 all_parts=(client server)
 
 use_service=1
+prepare_system=0
+apt_updated=0
+reboot_needed=0
+boot_tmp=
 work=
 created_root=
 created_dirs=()
@@ -353,6 +371,16 @@ last_update() {
   echo "$last"
 }
 
+apt_install() {
+  command -v "$apt" >/dev/null 2>&1 || return 1
+  if ((!apt_updated)); then
+    DEBIAN_FRONTEND=noninteractive "$apt" update || echo "warning: apt update failed" >&2
+    apt_updated=1
+  fi
+  log "installing with apt: $*"
+  DEBIAN_FRONTEND=noninteractive "$apt" install -y --no-install-recommends "$@"
+}
+
 # Builds the new release in $root/<part>/.new, or sets is_current if that version is installed.
 stage_part() {
   local part=$1 dir=$root/$1 staged=$root/$1/.new asset=led-$1.tar.gz main entry version file
@@ -388,9 +416,20 @@ stage_part() {
   log "$part: preparing $version"
   "$python" -I -c 'import sys; sys.exit(sys.version_info < (3, 11))' ||
     die "Python 3.11 or newer is required ($python is older or does not run). Nothing changed."
-  "$python" -I -m venv "$staged/.venv" ||
-    die "cannot create a venv. On Debian: sudo apt install python3-venv. Nothing changed."
-  if ! "$staged/.venv/bin/python" -I -m pip install --disable-pip-version-check -r "$staged/requirements.txt"; then
+  local venv_error="cannot create a venv. On Debian: sudo apt install python3-venv. Nothing changed."
+  if ! "$python" -I -m venv "$staged/.venv"; then
+    if [[ $part == client ]] && ((prepare_system)) && apt_install python3-venv; then
+      [[ ! -e $staged/.venv ]] || remove_tree "$staged/.venv"
+      "$python" -I -m venv "$staged/.venv" || die "$venv_error"
+    else
+      die "$venv_error"
+    fi
+  fi
+  pip_install() {
+    "$staged/.venv/bin/python" -I -m pip install --disable-pip-version-check -r "$staged/requirements.txt"
+  }
+  if ! pip_install &&
+    ! { [[ $part == client ]] && ((prepare_system)) && apt_install build-essential python3-dev && pip_install; }; then
     [[ $part != client ]] ||
       echo "rpi_ws281x may need a compiler: sudo apt install build-essential python3-dev" >&2
     die "$part: pip failed. Nothing changed."
@@ -652,7 +691,9 @@ apply_part() {
   if ((first)); then
     stopped_unit=
     [[ $was == inactive ]] || log "$part: stopped the previous $(unit_name "$part")"
-    log "$part: the service is enabled and not started: sudo systemctl start $(unit_name "$part")"
+    if [[ $part != client || $command != client ]]; then
+      log "$part: the service is enabled and not started: sudo systemctl start $(unit_name "$part")"
+    fi
     return 0
   fi
   [[ $was != inactive ]] || return 0
@@ -694,11 +735,155 @@ install_self() {
   mv -f -- "$bin_dir/led-update.tmp" "$bin_dir/led-update"
 }
 
+find_boot_config() {
+  local file
+  if [[ -n ${LED_BOOT_CONFIG:-} ]]; then
+    echo "$LED_BOOT_CONFIG"
+    return 0
+  fi
+  for file in /boot/firmware/config.txt /boot/config.txt; do
+    if [[ -f $file ]]; then
+      echo "$file"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Moves the temp file $2 over $1 with the owner and mode of $1. A FAT boot partition may refuse both.
+commit_temp() {
+  if [[ -e $1 ]]; then
+    chmod --reference="$1" -- "$2" 2>/dev/null || true
+    chown --reference="$1" -- "$2" 2>/dev/null || true
+  else
+    chmod 644 -- "$2"
+  fi
+  sync
+  mv -f -- "$2" "$1"
+  boot_tmp=
+}
+
+# Returns 1 when the setting is already in place.
+set_audio_off() {
+  local cfg=$1 backup=$1.led-backup how last
+  if grep -Eq '^[[:space:]]*dtparam=audio=on[[:space:]]*$' "$cfg"; then
+    how=replace
+  elif grep -Eq '^[[:space:]]*dtparam=audio=off[[:space:]]*$' "$cfg"; then
+    return 1
+  else
+    how=append
+  fi
+  [[ -e $backup ]] || cp -- "$cfg" "$backup" || die "cannot back up $cfg. The boot settings are not changed."
+  boot_tmp=$(mktemp "$cfg.XXXXXX") || die "cannot write next to $cfg. The boot settings are not changed."
+  if [[ $how == replace ]]; then
+    sed -E 's/^[[:space:]]*dtparam=audio=on[[:space:]]*$/dtparam=audio=off/' "$cfg" >"$boot_tmp"
+  else
+    # A line after a filter such as [cm4] would only apply to that board.
+    last=$(grep -E '^[[:space:]]*\[[^]]*\][[:space:]]*$' "$cfg" | tail -n 1) || true
+    {
+      cat -- "$cfg"
+      [[ -z $(tail -c 1 "$cfg") ]] || echo
+      if [[ -n $last && ! $last =~ ^[[:space:]]*\[all\][[:space:]]*$ ]]; then echo "[all]"; fi
+      echo "dtparam=audio=off"
+    } >"$boot_tmp"
+  fi
+  commit_temp "$cfg" "$boot_tmp"
+}
+
+set_audio_blacklist() {
+  local conf=$modprobe_dir/snd-blacklist.conf
+  ! grep -Eqs '^[[:space:]]*blacklist[[:space:]]+snd_bcm2835[[:space:]]*$' "$conf" || return 1
+  mkdir -p -- "$modprobe_dir"
+  boot_tmp=$(mktemp "$conf.XXXXXX") || die "cannot write in $modprobe_dir. The boot settings are not changed."
+  {
+    if [[ -f $conf ]]; then
+      cat -- "$conf"
+      [[ -z $(tail -c 1 "$conf") ]] || echo
+    fi
+    echo "blacklist snd_bcm2835"
+  } >"$boot_tmp"
+  commit_temp "$conf" "$boot_tmp"
+}
+
+# Frees GPIO 18 from the audio output. Runs last, so a failed install never leaves it half done.
+prepare_boot() {
+  local cfg changed=0
+  cfg=$(find_boot_config) || cfg=
+  if [[ -z $cfg || ! -f $cfg ]]; then
+    log "client: no boot config found, so the audio output is not changed. On a Raspberry Pi, GPIO 18 needs dtparam=audio=off."
+    return 0
+  fi
+  [[ ! -L $cfg ]] || die "$cfg is a symlink. The boot settings are not changed."
+  if set_audio_blacklist; then changed=1; fi
+  if set_audio_off "$cfg"; then changed=1; fi
+  if ((changed)); then
+    reboot_needed=1
+    log "client: turned the audio output off to free GPIO 18 (dtparam=audio=off in $cfg, backup $cfg.led-backup)"
+    log "client: this follows general rpi_ws281x guidance and is not tested on hardware"
+  else
+    log "client: the audio output is already off, no change"
+  fi
+}
+
+# Prints 1 when config.json has a server address other than the template's.
+server_address_changed() {
+  "$(config_python)" -I - "$root/client/config.json" "$root/client/config_structure.json" 2>/dev/null <<'PY'
+import json, sys
+
+def address(path):
+    with open(path, encoding="utf-8") as handle:
+        return json.load(handle)["websocket"]["server_address"]
+
+print(int(address(sys.argv[1]) != address(sys.argv[2])))
+PY
+}
+
+client_server_known() {
+  local answer
+  [[ ! -v opt[server] ]] || return 0
+  answer=$(server_address_changed) || return 1
+  [[ $answer == 1 ]]
+}
+
+finish_client() {
+  local unit
+  unit=$(unit_name client)
+  if ((prepare_system)); then prepare_boot; fi
+  if ((reboot_needed)); then
+    if [[ -v opt[reboot] ]]; then
+      log "client: rebooting now. The service starts after the reboot."
+      sync
+      "${reboot_cmd[@]}" || die "cannot reboot. Run: sudo reboot"
+    else
+      log "client: the boot settings take effect after a reboot. The service starts then."
+      log "reboot now: sudo reboot"
+    fi
+    return 0
+  fi
+  if [[ $(service_state client) != inactive ]]; then
+    log "client: the service runs. Log: journalctl -u $unit -f"
+    return 0
+  fi
+  if ! client_server_known; then
+    log "client: the service is enabled and not started, because no server address is set."
+    log "client: set websocket.server_address in $root/client/config.json, then: sudo systemctl start $unit"
+    return 0
+  fi
+  if start_service client && stays_up client; then
+    log "client: the service runs. Log: journalctl -u $unit -f"
+    return 0
+  fi
+  echo "client: the service does not stay up. Last log lines:" >&2
+  "$journalctl" -u "$unit" -n 20 --no-pager >&2 || true
+  die "client: the service failed to start. The install stays in place. Log: journalctl -u $unit"
+}
+
 # shellcheck disable=SC2317,SC2329 # run by the EXIT trap
 cleanup() {
   local status=$? part dir
   trap - EXIT
   set +e
+  if [[ -n $boot_tmp ]]; then rm -f -- "$boot_tmp"; fi
   # Without the lock, a pending swap belongs to another run.
   for part in "${all_parts[@]}"; do
     if [[ -n $locked ]] && needs_recovery "$part"; then
@@ -776,6 +961,9 @@ main() {
   fi
   if [[ -v opt[name] ]] && ((!use_service)); then die "--name needs the service, remove --no-service"; fi
   [[ $action == update || -z $command$requested ]] || die "--$action takes no part and no version"
+  if [[ $command == client && $action == update && ! -v opt[no_system] ]] && ((use_service)); then
+    prepare_system=1
+  fi
   check_path LED_ROOT "$root"
   check_path LED_BIN_DIR "$bin_dir"
   [[ $health_seconds =~ ^[0-9]+$ ]] || die "LED_HEALTH_SECONDS must be a number"
@@ -858,6 +1046,7 @@ main() {
   for part in "${changed[@]}"; do apply_part "$part"; done
   created_dirs=()
   created_root=
+  if [[ $command == client ]] && ((use_service)); then finish_client; fi
 }
 
 main "$@"
