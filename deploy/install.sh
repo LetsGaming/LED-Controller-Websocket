@@ -6,12 +6,24 @@ usage() {
   cat <<'EOF'
 usage:
   sudo bash install.sh client|server [--version vX.Y.Z]   install a part
+  sudo bash install.sh client [client options]            install the client and configure it
   sudo led-update [--version vX.Y.Z]                      update every installed part
   sudo led-update --rollback                              restore the previous version
   led-update --recover                                    undo an interrupted swap (the units run this)
 
 options:
   --no-service   do not touch systemd, unit files, users or file owners
+
+client options (applied to config.json on every run that gives them):
+  --server HOST        server address
+  --server-port N      server port
+  --leds N             number of LEDs
+  --pin N              GPIO pin of the strip
+  --name NAME          strip name (a systemd drop-in, needs the service)
+  --no-schedule        turn the sunset schedule off
+  --reboot             reboot at the end if the boot settings changed
+  --no-system          do not use apt and do not change boot settings
+  Missing values are asked for on a first install, when the terminal can be read.
 
 environment, for tests:
   LED_ROOT             install root (default /opt/led-controller); setting it also drops the root check
@@ -22,6 +34,8 @@ environment, for tests:
   LED_SKIP_USER        1: do not create the service user or change file owners
   LED_PYTHON           python that creates the venv (default python3)
   LED_HEALTH_SECONDS   how long a started service must stay up (default 15)
+  LED_TTY              file the answers are read from (default /dev/tty)
+  LED_CONFIG_PYTHON    python that edits config.json (default: the client venv)
 EOF
 }
 
@@ -33,6 +47,7 @@ unit_dir=${LED_UNIT_DIR:-/etc/systemd/system}
 systemctl=${LED_SYSTEMCTL:-systemctl}
 python=${LED_PYTHON:-python3}
 health_seconds=${LED_HEALTH_SECONDS:-15}
+tty=${LED_TTY:-/dev/tty}
 server_user=led
 all_parts=(client server)
 
@@ -43,6 +58,7 @@ created_dirs=()
 staged_dirs=()
 stopped_unit=
 locked=
+declare -A opt=()
 
 log() { echo "$*"; }
 
@@ -395,6 +411,149 @@ stage_part() {
   sync
 }
 
+# Prints the problem and fails, so a prompt can ask again.
+check_value() {
+  local kind=$1 value=$2 host_re='^[][A-Za-z0-9._:-]+$'
+  case $kind in
+    server)
+      [[ $value =~ $host_re ]] || {
+        printf 'the server address must be a host name or IP address, not: %q\n' "$value"
+        return 1
+      }
+      ;;
+    port | leds | pin)
+      local min=1 max=65535
+      [[ $kind != leds ]] || max=10000
+      if [[ $kind == pin ]]; then
+        min=0
+        max=40
+      fi
+      if [[ ! $value =~ ^[0-9]{1,5}$ ]] || ((10#$value < min || 10#$value > max)); then
+        echo "the $kind must be a whole number from $min to $max"
+        return 1
+      fi
+      ;;
+    name)
+      [[ -n $value && ${#value} -le 128 && ! $value =~ [[:cntrl:]] ]] || {
+        echo "the name must have 1 to 128 characters and no control characters"
+        return 1
+      }
+      ;;
+  esac
+}
+
+option_value() {
+  local kind=$1 option=$2 message
+  [[ $# -ge 3 ]] || die "$option needs a value"
+  message=$(check_value "$kind" "$3") || die "$option: $message"
+  opt[$kind]=$3
+}
+
+# Reads one answer from the terminal into opt[$1]. An empty answer or no answer keeps the template value.
+ask() {
+  local kind=$1 label=$2 answer message try
+  for try in 1 2 3; do
+    printf '%s' "$label" >&2
+    IFS= read -r -u 8 answer || answer=
+    [[ -n $answer ]] || return 0
+    if message=$(check_value "$kind" "$answer"); then
+      opt[$kind]=$answer
+      return 0
+    fi
+    echo "$message" >&2
+  done
+  die "no valid answer for $kind. Nothing changed."
+}
+
+# A first install asks for what is missing. The script may come from a pipe, so stdin is never read.
+prepare_client_options() {
+  local config=$root/client/config.json
+  [[ ! -e $config && ! -L $config ]] || return 0
+  if [[ -z ${opt[server]:-} || -z ${opt[leds]:-} || -z ${opt[name]:-} ]] && (exec 8<"$tty") 2>/dev/null; then
+    exec 8<"$tty"
+    [[ -n ${opt[server]:-} ]] || ask server "LED controller server address (host or IP): "
+    [[ -n ${opt[leds]:-} ]] || ask leds "Number of LEDs on the strip (Enter keeps the template value): "
+    [[ -n ${opt[name]:-} ]] || ask name "Name of this strip (Enter uses the host name): "
+    exec 8<&-
+  fi
+  [[ -n ${opt[server]:-} ]] || {
+    echo "WARNING: no server address was given and none could be asked for." >&2
+    echo "WARNING: $config keeps the template address. Set websocket.server_address there." >&2
+  }
+}
+
+# Keeps the owner, the mode and every key it does not set.
+apply_client_config() {
+  local config=$root/client/config.json py=${LED_CONFIG_PYTHON:-$root/client/.venv/bin/python}
+  local -a edits=()
+  [[ ! -v opt[server] ]] || edits+=("websocket.server_address:s:${opt[server]}")
+  [[ ! -v opt[port] ]] || edits+=("websocket.server_port:k:${opt[port]}")
+  [[ ! -v opt[leds] ]] || edits+=("strip.LED_COUNT:n:${opt[leds]}")
+  [[ ! -v opt[pin] ]] || edits+=("strip.LED_PIN:n:${opt[pin]}")
+  [[ ! -v opt[no_schedule] ]] || edits+=("sunset_provider.disable_provider:b:true")
+  ((${#edits[@]})) || return 0
+  [[ ! -L $config ]] || die "$config is a symlink"
+  "$py" - "$config" "${edits[@]}" <<'PY' || die "cannot edit $config"
+import json, os, stat, sys, tempfile
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as handle:
+    data = json.load(handle)
+if not isinstance(data, dict):
+    sys.exit("config.json must hold an object")
+for item in sys.argv[2:]:
+    key, kind, value = item.split(":", 2)
+    *parents, leaf = key.split(".")
+    node = data
+    for name in parents:
+        if not isinstance(node.get(name), dict):
+            node[name] = {}
+        node = node[name]
+    if kind == "n":
+        node[leaf] = int(value)
+    elif kind == "b":
+        node[leaf] = value == "true"
+    elif kind == "k":
+        node[leaf] = value if isinstance(node.get(leaf), str) else int(value)
+    else:
+        node[leaf] = value
+info = os.stat(path)
+handle, temp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".config.json.")
+try:
+    with os.fdopen(handle, "w", encoding="utf-8") as out:
+        json.dump(data, out, indent=4, ensure_ascii=False)
+        out.write("\n")
+        out.flush()
+        os.fsync(out.fileno())
+    os.chmod(temp, stat.S_IMODE(info.st_mode))
+    if hasattr(os, "chown"):
+        os.chown(temp, info.st_uid, info.st_gid)
+    os.replace(temp, path)
+except BaseException:
+    os.unlink(temp)
+    raise
+PY
+  log "client: updated $config"
+}
+
+# The full command is repeated because a drop-in can only reset ExecStart, not extend it.
+write_client_name() {
+  local unit dropin_dir line escaped
+  unit=$unit_dir/$(unit_name client)
+  dropin_dir=$unit.d
+  line=$(grep -m1 '^ExecStart=' "$unit") || die "$unit has no ExecStart"
+  escaped=${opt[name]//\\/\\\\}
+  escaped=${escaped//\"/\\\"}
+  escaped=${escaped//%/%%}
+  escaped=${escaped//\$/\$\$}
+  mkdir -p -- "$dropin_dir"
+  printf '[Service]\nExecStart=\n%s --name "%s"\n' "$line" "$escaped" >"$dropin_dir/10-name.conf.tmp"
+  chmod 644 "$dropin_dir/10-name.conf.tmp"
+  sync
+  mv -f -- "$dropin_dir/10-name.conf.tmp" "$dropin_dir/10-name.conf"
+  "$systemctl" daemon-reload
+}
+
 write_config() {
   local dir=$root/$1
   [[ ! -e $dir/config.json && ! -L $dir/config.json ]] || return 0
@@ -408,12 +567,14 @@ write_config() {
 configure_part() {
   local part=$1
   write_config "$part"
+  if [[ $part == client && $command == client ]]; then apply_client_config; fi
   ((use_service)) || return 0
   if [[ $part == server ]]; then
     prepare_server_logs
     protect_server_config
   fi
   install_unit "$part"
+  if [[ $part == client && $command == client && -v opt[name] ]]; then write_client_name; fi
   if [[ $command == "$part" ]]; then "$systemctl" enable "$(unit_name "$part")"; fi
 }
 
@@ -532,6 +693,14 @@ main() {
       --rollback) action=rollback ;;
       --recover) action=recover ;;
       --no-service) use_service=0 ;;
+      --server) option_value server "$@"; shift ;;
+      --server-port) option_value port "$@"; shift ;;
+      --leds) option_value leds "$@"; shift ;;
+      --pin) option_value pin "$@"; shift ;;
+      --name) option_value name "$@"; shift ;;
+      --no-schedule) opt[no_schedule]=1 ;;
+      --reboot) opt[reboot]=1 ;;
+      --no-system) opt[no_system]=1 ;;
       -h | --help)
         usage
         return 0
@@ -548,6 +717,10 @@ main() {
     [[ $requested =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || die "invalid version: $requested"
     requested=v${requested#v}
   fi
+  if ((${#opt[@]})) && [[ $command != client || $action != update ]]; then
+    die "the client options only work with: install.sh client"
+  fi
+  if [[ -v opt[name] ]] && ((!use_service)); then die "--name needs the service, remove --no-service"; fi
   [[ $action == update || -z $command$requested ]] || die "--$action takes no part and no version"
   check_path LED_ROOT "$root"
   check_path LED_BIN_DIR "$bin_dir"
@@ -609,6 +782,8 @@ main() {
   fi
 
   if [[ " ${parts[*]} " == *" server "* ]]; then check_server_config; fi
+
+  if [[ $command == client ]]; then prepare_client_options; fi
 
   work=$(mktemp -d "$root/.tmp.XXXXXX")
   local download_url=$release_base/latest/download

@@ -18,6 +18,7 @@ export LED_PYTHON=$work/python
 export LED_SKIP_USER=1
 export LED_HEALTH_SECONDS=1
 export FAKE_STATE=$work/state
+export LED_TTY=/dev/null
 
 client=$LED_ROOT/client
 server=$LED_ROOT/server
@@ -81,7 +82,7 @@ release() {
     echo "$version" >"$stage/lib/code"
     echo "$version" >"$stage/only-$version"
     echo "# $version" >"$stage/requirements.txt"
-    echo '{"template": true}' >"$stage/config_structure.json"
+    echo '{"strip": {"LED_COUNT": 300, "LED_PIN": 18}, "websocket": {"server_address": "192.168.2.10", "server_port": "8888"}, "sunset_provider": {"disable_provider": false}, "other": {"keep": 1}}' >"$stage/config_structure.json"
     cp "$repo/deploy/led-$part.service" "$stage/"
     (cd "$stage" && tar -czf - -- *) >"$out/led-$part.tar.gz"
   done
@@ -519,5 +520,130 @@ grep -q "journalctl -u led-client.service" "$work/log" || fail "no journalctl hi
 assert_version "$client" v1.0.0
 assert_version "$server" v1.0.0
 [[ $(cat "$FAKE_STATE/server") == active ]] || fail "server not restarted"
+
+echo "client options: bad values stop the run before anything changes"
+bad_option() {
+  local expect=$1
+  shift
+  if installer "$@"; then fail "accepted: $*"; fi
+  grep -q -- "$expect" "$work/log" || fail "wrong error for: $*"
+  [[ ! -e $LED_ROOT && ! -e $LED_BIN_DIR && ! -e $LED_UNIT_DIR ]] || fail "changed files for: $*"
+}
+fresh
+rm -rf "$LED_ROOT" "$LED_BIN_DIR" "$LED_UNIT_DIR" "$FAKE_STATE"
+long_name=$(printf 'x%.0s' $(seq 129))
+bad_option "server address" client --server ""
+bad_option "server address" client --server "a b"
+bad_option "server address" client --server "a/b"
+bad_option "server-port" client --server-port 0
+bad_option "server-port" client --server-port 70000
+bad_option "server-port" client --server-port abc
+bad_option "leds" client --leds 0
+bad_option "leds" client --leds many
+bad_option "pin" client --pin x
+bad_option "name" client --name ""
+bad_option "name" client --name "$long_name"
+bad_option "name" client --name $'a\nb'
+bad_option "needs a value" client --server
+bad_option "unknown argument" client --bogus
+bad_option "only work with" server --leds 5
+bad_option "only work with" --leds 5
+bad_option "only work with" client --rollback --leds 5
+bad_option "needs the service" client --name x --no-service
+
+echo "client options: every value lands in config.json and the name in a drop-in"
+if command -v python3 >/dev/null 2>&1 && python3 -c 'import json' >/dev/null 2>&1; then
+  export LED_CONFIG_PYTHON=python3
+else
+  export LED_CONFIG_PYTHON=python
+fi
+json_get() {
+  "$LED_CONFIG_PYTHON" -c 'import json, sys
+node = json.load(open(sys.argv[1]))
+for key in sys.argv[2].split("."):
+    node = node[key]
+print(json.dumps(node))' "$1" "$2"
+}
+assert_json() {
+  [[ $(json_get "$client/config.json" "$1") == "$2" ]] || fail "$1 is $(json_get "$client/config.json" "$1"), not $2"
+}
+dropin=$LED_UNIT_DIR/led-client.service.d/10-name.conf
+fresh
+strip_name='living room "x" $a %b \c'
+installer client --server 10.0.0.7 --server-port 9000 --leds 150 --pin 12 --name "$strip_name" --no-schedule --no-system --reboot ||
+  fail "install with options"
+assert_json websocket.server_address '"10.0.0.7"'
+assert_json websocket.server_port '"9000"'
+assert_json strip.LED_COUNT 150
+assert_json strip.LED_PIN 12
+assert_json sunset_provider.disable_provider true
+assert_json other.keep 1
+[[ $(sed -n 1,2p "$dropin") == $'[Service]\nExecStart=' ]] || fail "drop-in does not reset ExecStart"
+grep -Fxq 'ExecStart='"$client"'/.venv/bin/python main.py --name "living room \"x\" $$a %%b \\c"' "$dropin" ||
+  fail "wrong ExecStart in the drop-in: $(cat "$dropin")"
+grep -qx "daemon-reload" "$FAKE_STATE/calls" || fail "no daemon-reload"
+
+echo "client options: a re-run updates the config and keeps owner, mode and other keys"
+((modes_work)) || echo "  (no file modes here: mode checks skipped)"
+"$LED_CONFIG_PYTHON" -c 'import json, sys
+path = sys.argv[1]
+data = json.load(open(path))
+data["extra"] = {"mine": "yes"}
+json.dump(data, open(path, "w"))' "$client/config.json"
+chmod 640 "$client/config.json"
+owner_before=$(stat -c %u:%g "$client/config.json")
+installer client --leds 200 || fail "re-run with options"
+assert_json strip.LED_COUNT 200
+assert_json websocket.server_address '"10.0.0.7"'
+assert_json extra.mine '"yes"'
+assert_json sunset_provider.disable_provider true
+[[ $(stat -c %u:%g "$client/config.json") == "$owner_before" ]] || fail "owner changed"
+((!modes_work)) || [[ $(stat -c %a "$client/config.json") == 640 ]] || fail "mode changed"
+grep -Fq -- '--name "living room' "$dropin" || fail "re-run lost the name"
+[[ -z $(find "$client" -maxdepth 1 -name '.config.json.*') ]] || fail "temp file left behind"
+installer client --name plain || fail "re-run with a name"
+grep -Fxq 'ExecStart='"$client"'/.venv/bin/python main.py --name "plain"' "$dropin" || fail "name not replaced"
+
+echo "client options: a bad value on a re-run changes nothing"
+before=$(snapshot)
+if installer client --leds 0; then fail "bad re-run accepted"; fi
+[[ $(snapshot) == "$before" ]] || fail "bad re-run changed files"
+
+echo "client options: questions on a first install only, for missing values only, through LED_TTY"
+printf '10.1.1.1\n50\nmy strip\n' >"$work/tty"
+fresh
+LED_TTY=$work/tty installer client || fail "install with answers"
+assert_json websocket.server_address '"10.1.1.1"'
+assert_json strip.LED_COUNT 50
+grep -Fxq 'ExecStart='"$client"'/.venv/bin/python main.py --name "my strip"' "$dropin" || fail "asked name not used"
+printf '10.9.9.9\n99\nother\n' >"$work/tty"
+LED_TTY=$work/tty installer client || fail "re-run"
+assert_json websocket.server_address '"10.1.1.1"'
+assert_json strip.LED_COUNT 50
+
+fresh
+printf '77\n' >"$work/tty"
+LED_TTY=$work/tty installer client --server 1.2.3.4 --name given || fail "install with some options"
+assert_json websocket.server_address '"1.2.3.4"'
+assert_json strip.LED_COUNT 77
+grep -Fq -- '--name "given"' "$dropin" || fail "given name not used"
+
+echo "client options: answers are read from the tty when the script comes from a pipe"
+fresh
+printf 'bad host\n10.2.2.2\n\n\n' >"$work/tty"
+LED_TTY=$work/tty bash -s -- client >"$work/log" 2>&1 <"$repo/deploy/install.sh" || fail "piped install"
+assert_json websocket.server_address '"10.2.2.2"'
+assert_json strip.LED_COUNT 300
+[[ ! -e $dropin ]] || fail "an empty name made a drop-in"
+grep -q "server address must be" "$work/log" || fail "no message for a bad answer"
+
+echo "client options: no readable tty keeps the template and warns"
+fresh
+LED_TTY=$work/missing installer client || fail "install without a tty"
+assert_json websocket.server_address '"192.168.2.10"'
+grep -q "WARNING: no server address" "$work/log" || fail "no warning without a server address"
+fresh
+LED_TTY=$work/missing installer client --server 1.1.1.1 || fail "install with a server"
+! grep -q WARNING "$work/log" || fail "warning although a server was given"
 
 echo "PASS"
