@@ -193,13 +193,13 @@ describe('StripView', () => {
     expect(button(wrapper, 'Blink').attributes('aria-pressed')).toBe('false')
   })
 
-  it('shows a failed effect in the sticky block', async () => {
+  it('shows a failed effect at the end of the panel', async () => {
     api.startEffect.mockRejectedValue(await failure())
     const wrapper = await open()
     await press(wrapper, strings.effects)
     await press(wrapper, 'Blink')
     expect(wrapper.find('.hero').exists()).toBe(false)
-    expect(wrapper.get('.effects .top [role="alert"]').text()).toContain('did not answer')
+    expect(wrapper.get('.panel > .messages:last-child [role="alert"]').text()).toContain('did not answer')
     expect(wrapper.findAll('[role="alert"]')).toHaveLength(1)
   })
 
