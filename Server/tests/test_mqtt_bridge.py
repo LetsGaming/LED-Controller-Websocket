@@ -150,6 +150,7 @@ def assert_full_publish(published):
             f"homeassistant/device/ledctl_{item}/config",
             f"ledctl/{item}/availability",
             f"ledctl/{item}/state",
+            f"ledctl/{item}/params",
         )
     ]
     assert json.loads(published[1][1])["origin"]["sw_version"] == "1.0"
@@ -189,8 +190,8 @@ def test_home_assistant_birth_republishes(setup):
 
 
 @pytest.mark.parametrize("event, topics", [
-    ("connected", ["homeassistant/device/ledctl_a/config", "ledctl/a/availability", "ledctl/a/state"]),
-    ("changed", ["ledctl/a/state"]),
+    ("connected", ["homeassistant/device/ledctl_a/config", "ledctl/a/availability", "ledctl/a/state", "ledctl/a/params"]),
+    ("changed", ["ledctl/a/state", "ledctl/a/params"]),
     ("disconnected", ["ledctl/a/availability"]),
 ])
 def test_hub_events(setup, event, topics):
@@ -236,8 +237,8 @@ def _time_out():
 def test_failed_command_republishes_the_state(setup, payload):
     setup.service.behaviour["a"] = _time_out
     receive(setup.client, "ledctl/a/set", payload)
-    wait_for(lambda: setup.client.published)
-    assert [topic for topic, _, _ in setup.client.published] == ["ledctl/a/state"]
+    wait_for(lambda: len(setup.client.published) == 2)
+    assert [topic for topic, _, _ in setup.client.published] == ["ledctl/a/state", "ledctl/a/params"]
 
     setup.service.behaviour.clear()
     receive(setup.client, "ledctl/a/set", b'{"state": "ON"}')
@@ -331,7 +332,7 @@ def test_logged_command_error_is_truncated(setup, caplog):
     assert len(record.getMessage()) < 300
 
 
-def test_forget_clears_the_three_topics_of_a_strip(setup):
+def test_forget_clears_all_topics_of_a_strip(setup):
     setup.hub.connected.pop("a")
     setup.client.published.clear()
     setup.client.qos.clear()
@@ -342,14 +343,15 @@ def test_forget_clears_the_three_topics_of_a_strip(setup):
         ("homeassistant/device/ledctl_a/config", b"", True),
         ("ledctl/a/availability", b"", True),
         ("ledctl/a/state", b"", True),
+        ("ledctl/a/params", b"", True),
     ]
-    assert setup.client.qos == [1, 1, 1]
+    assert setup.client.qos == [1, 1, 1, 1]
 
 
 def test_forget_uses_the_safe_topic_id(setup):
     setup.bridge.forget("a/b c")
 
-    topics = [topic for topic, _, _ in setup.client.published[-3:]]
+    topics = [topic for topic, _, _ in setup.client.published[-4:]]
     assert all("a/b c" not in topic for topic in topics)
     assert topics[1].startswith("ledctl/a_b_c-") and topics[1].endswith("/availability")
 
@@ -368,7 +370,7 @@ def test_forget_of_an_unknown_strip_still_clears(setup):
 
     setup.bridge.forget("never-seen")
 
-    assert len(setup.client.published) == 3
+    assert len(setup.client.published) == 4
 
 
 def test_forget_fails_after_stop(setup):

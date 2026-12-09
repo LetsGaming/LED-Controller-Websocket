@@ -3,7 +3,7 @@ import re
 import pytest
 
 from api.catalogue import EFFECTS, CatalogueError
-from service.ha_mapping import HA_EFFECTS, command_call, discovery_payload, state_payload, topic_id
+from service.ha_mapping import HA_EFFECTS, command_call, discovery_payload, params_payload, state_payload, topic_id
 
 SOLID = {"on": True, "brightness": 128, "rgb_color": [1, 2, 3], "effect": None, "params": {}}
 BLINK = SOLID | {"effect": "blink"}
@@ -60,7 +60,7 @@ def test_discovery_payload():
     payload = discovery_payload({"id": "x-0", "name": "", "state": SOLID}, "ledctl", "1.2.3")
     assert payload["device"] == {"identifiers": ["ledctl_x-0"], "name": "x-0"}
     assert payload["origin"]["name"]
-    [light] = payload["components"].values()
+    light = payload["components"]["light"]
     effects = light.pop("effect_list")
     assert light == {
         "platform": "light",
@@ -88,3 +88,64 @@ def test_discovery_payload():
 def test_default_entity_id_uses_only_entity_id_characters():
     payload = discovery_payload({"id": "A b-0", "name": "", "state": SOLID}, "ledctl", "dev")
     assert re.fullmatch(r"light\.led_a_b_0_[0-9a-f]{8}", payload["components"]["light"]["default_entity_id"])
+
+
+SCANNER = SOLID | {"effect": "scanner_effect",
+                   "params": {"red": 1, "green": 2, "blue": 3, "tail_length": 8, "speed": 50}}
+
+
+def test_slider_command_restarts_the_running_effect():
+    assert command_call({"state": "ON", "param": {"speed": 80}}, SCANNER) == (
+        "start_effect", ("scanner_effect", {"speed": 80}, None))
+
+
+@pytest.mark.parametrize("param,state", [
+    ({"percentage": 5}, SCANNER),
+    ({"speed": 5}, SOLID),
+    ({"red": 5}, SCANNER),
+    ({}, SCANNER),
+    ({"speed": 1, "tail_length": 1}, SCANNER),
+    (5, SCANNER),
+])
+def test_bad_slider_command(param, state):
+    with pytest.raises(CatalogueError):
+        command_call({"state": "ON", "param": param}, state)
+
+
+def test_params_payload():
+    assert params_payload(SCANNER) == {"speed": 50, "tail_length": 8}
+    assert params_payload(SOLID) == {}
+
+
+def test_discovery_has_the_sliders():
+    components = discovery_payload({"id": "x-0", "name": "", "state": SOLID}, "ledctl", "1")["components"]
+    assert list(components) == ["light", "speed", "tail_length", "sparkle_count", "percentage"]
+    assert components["speed"] == {
+        "platform": "number",
+        "unique_id": "ledctl_x-0_speed",
+        "name": "Speed",
+        "min": 1,
+        "max": 100,
+        "step": 1,
+        "mode": "slider",
+        "command_topic": "ledctl/x-0/set",
+        "command_template": '{"state": "ON", "param": {"speed": {{ value }}}}',
+        "state_topic": "ledctl/x-0/params",
+        "value_template": "{{ value_json.speed | default('None') }}",
+        "availability": [
+            {"topic": "ledctl/server/availability"},
+            {"topic": "ledctl/x-0/availability"},
+            {"topic": "ledctl/x-0/params",
+             "value_template": "{{ 'online' if value_json.speed is defined else 'offline' }}"},
+        ],
+        "availability_mode": "all",
+    }
+    assert components["percentage"]["unit_of_measurement"] == "%"
+
+
+def test_every_slider_range_matches_the_catalogue():
+    components = discovery_payload({"id": "x-0", "name": "", "state": SOLID}, "ledctl", "1")["components"]
+    for effect in EFFECTS.values():
+        for param in effect.params:
+            if param.name in components:
+                assert (components[param.name]["min"], components[param.name]["max"]) == (param.min, param.max)

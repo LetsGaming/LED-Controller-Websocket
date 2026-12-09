@@ -31,6 +31,14 @@ HA_EFFECTS = {label: name for name, label in EFFECT_NAMES.items()}
 # The channels that a single picked colour sets. Effects of other colour kinds cannot be recoloured.
 COLOR_PARAMS = {"one": ("red", "green", "blue"), "two": ("from_red", "from_green", "from_blue")}
 HA_CHANNELS = ("r", "g", "b")
+# The effect parameters that HA shows as sliders: name, minimum and maximum.
+SLIDERS = {
+    "speed": ("Speed", 1, 100),
+    "tail_length": ("Tail length", 1, 50),
+    "sparkle_count": ("Sparkles", 1, 100),
+    "percentage": ("Fill", 0, 100),
+}
+SLIDER_UNITS = {"percentage": "%"}
 SERVER_TOPIC_ID = "server"
 UNSAFE_CHARACTER = re.compile(r"[^A-Za-z0-9_-]")
 
@@ -68,11 +76,41 @@ def discovery_payload(strip: dict, base_topic: str, version: str) -> dict:
         ],
         "availability_mode": "all",
     }
+    sliders = {param: _slider(param, unique_id, topic, light["availability"]) for param in SLIDERS}
     return {
         "device": {"identifiers": [unique_id], "name": strip["name"] or strip["id"]},
         "origin": {"name": "LED Controller", "sw_version": version},
-        "components": {"light": light},
+        "components": {"light": light, **sliders},
     }
+
+
+def _slider(param: str, unique_id: str, topic: str, availability: list) -> dict:
+    label, minimum, maximum = SLIDERS[param]
+    params_topic = f"{topic}/params"
+    # Unavailable while the running effect does not have the parameter.
+    used = f"{{{{ 'online' if value_json.{param} is defined else 'offline' }}}}"
+    slider = {
+        "platform": "number",
+        "unique_id": f"{unique_id}_{param}",
+        "name": label,
+        "min": minimum,
+        "max": maximum,
+        "step": 1,
+        "mode": "slider",
+        "command_topic": f"{topic}/set",
+        "command_template": f'{{"state": "ON", "param": {{"{param}": {{{{ value }}}}}}}}',
+        "state_topic": params_topic,
+        "value_template": f"{{{{ value_json.{param} | default('None') }}}}",
+        "availability": [*availability, {"topic": params_topic, "value_template": used}],
+        "availability_mode": "all",
+    }
+    if param in SLIDER_UNITS:
+        slider["unit_of_measurement"] = SLIDER_UNITS[param]
+    return slider
+
+
+def params_payload(state: dict) -> dict:
+    return {name: state["params"][name] for name in SLIDERS if name in state["params"]}
 
 
 def state_payload(state: dict) -> dict:
@@ -92,6 +130,8 @@ def command_call(command: object, state: dict) -> tuple[str, tuple]:
         raise CatalogueError("A command must be an object with state ON or OFF")
     if command["state"] == "OFF":
         return "set_power", (False,)
+    if "param" in command:
+        return _change_param(command["param"], state)
     if "effect" in command:
         return _start_effect(_effect_name(command["effect"]), command, state)
     if "color" in command:
@@ -101,6 +141,16 @@ def command_call(command: object, state: dict) -> tuple[str, tuple]:
     if "brightness" in command:
         return "set_brightness", (command["brightness"],)
     return "set_power", (True,)
+
+
+def _change_param(param: object, state: dict) -> tuple[str, tuple]:
+    if not isinstance(param, dict) or len(param) != 1:
+        raise CatalogueError("param must be an object with one entry")
+    [(name, value)] = param.items()
+    # A parameter of the running effect, so that a late slider command cannot change another effect.
+    if name not in SLIDERS or name not in state["params"]:
+        raise CatalogueError(f"The running effect has no setting {name!r}")
+    return "start_effect", (state["effect"], {name: value}, None)
 
 
 def _effect_name(label: object) -> str:

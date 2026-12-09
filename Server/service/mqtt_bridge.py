@@ -8,7 +8,14 @@ from dataclasses import dataclass, field
 import paho.mqtt.client as mqtt
 
 from api.catalogue import CatalogueError
-from service.ha_mapping import SERVER_TOPIC_ID, command_call, discovery_payload, state_payload, topic_id
+from service.ha_mapping import (
+    SERVER_TOPIC_ID,
+    command_call,
+    discovery_payload,
+    params_payload,
+    state_payload,
+    topic_id,
+)
 from service.strip_service import ERROR_CODES, StripService
 from utils.logger import LOGGER
 from websocket.strip_hub import StripHub
@@ -100,6 +107,7 @@ class MqttBridge:
                 self._discovery_topic(strip_id),
                 self._topic(strip_id, "availability"),
                 self._topic(strip_id, "state"),
+                self._topic(strip_id, "params"),
             ):
                 self._client.publish(topic, b"", qos=1, retain=True)
             self._forgotten.pop(strip_id, None)
@@ -119,6 +127,7 @@ class MqttBridge:
 
     def _publish_state(self, strip: dict) -> None:
         self._publish(self._topic(strip["id"], "state"), json.dumps(state_payload(strip["state"])))
+        self._publish(self._topic(strip["id"], "params"), json.dumps(params_payload(strip["state"])))
 
     def _publish_strip(self, strip: dict) -> None:
         config = discovery_payload(strip, self._settings.base_topic, self._version)
