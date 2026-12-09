@@ -102,6 +102,33 @@ describe('frame', () => {
     expect(frame('fade', 4.7, params)[0]).toEqual([200, 0, 0])
   })
 
+  const red = { red: 255, green: 0, blue: 0 }
+  const levels = (name: string, seconds: number) => frame(name, seconds, red).map(([level]) => level)
+
+  it('shows the ripple brightest at its centre', () => {
+    const row = levels('color_ripple', 1.25)
+    expect(row[15]).toBe(255)
+    expect(row[0]).toBe(0)
+    expect(row[29]).toBe(0)
+  })
+
+  it('fades the yoyo tail behind the head', () => {
+    const row = levels('yoyo_theater', 1)
+    expect(row[20]).toBe(255)
+    expect(row.slice(0, 21)).toEqual([...row.slice(0, 21)].sort((a, b) => a - b))
+    expect(row.slice(21).every((level) => level === 0)).toBe(true)
+  })
+
+  it('does not wrap the scanner tail', () => {
+    expect(lights(frame('scanner_effect', 0, red))).toBe(1)
+  })
+
+  it('loops the colour list without a seam', () => {
+    const row = frame('custom_rainbow_cycle', 0, {})
+    const jumps = row.map((pixel, i) => Math.max(...pixel.map((channel, c) => Math.abs(channel - row.at(i - 1)![c]))))
+    expect(Math.max(...jumps)).toBeLessThanOrEqual(40)
+  })
+
   it('uses the chosen colour and falls back for a bad channel', () => {
     expect(frame('blink', 0, { red: 1, green: 2, blue: 3 })[0]).toEqual([1, 2, 3])
     expect(frame('blink', 0, { red: 999 })[0]).toEqual(WARM_WHITE)

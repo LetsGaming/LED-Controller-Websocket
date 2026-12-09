@@ -46,11 +46,10 @@ function wheel(position: number): Rgb {
 }
 
 function customWheel(position: number, colors: Rgb[]): Rgb {
-  const size = Math.floor(255 / (colors.length - 1))
-  const segment = Math.min(Math.floor(position / size), colors.length - 2)
-  const remainder = position % size
-  const [from, to] = [colors[segment], colors[segment + 1]]
-  return from.map((channel, i) => clamp(channel + Math.floor(((to[i] - channel) * remainder) / size))) as Rgb
+  const scaled = position * colors.length
+  const segment = Math.floor(scaled / 256)
+  const [from, to] = [colors[segment], colors[(segment + 1) % colors.length]]
+  return from.map((channel, i) => clamp(channel + ((to[i] - channel) * (scaled % 256)) / 256)) as Rgb
 }
 
 const cycle = (seconds: number, color: (position: number) => Rgb): Rgb[] =>
@@ -69,22 +68,15 @@ const own = (params: Params): Rgb => slotColor(params, '')
 
 function yoyo(seconds: number, params: Params): Rgb[] {
   const [head] = bounce(steps(seconds, 20))
-  const level = 255 - Math.floor(((head / N) * 9 * 255) / N)
-  return strip((i) => {
-    const behind = head - i
-    if (behind < 0) return BLACK
-    if (behind === 0) return scale(own(params), level / 255)
-    const tail = behind <= 8 ? ((9 - behind) * level) / 9 : ((i + 1) * level) / 10
-    return scale(own(params), Math.floor(tail) / 255)
-  })
+  return strip((i) => (i > head ? BLACK : scale(own(params), Math.max(0.1, 1 - (head - i) / 9))))
 }
 
 function scanner(seconds: number, params: Params): Rgb[] {
   const tail = 6
   const [head, direction] = bounce(steps(seconds, 20))
   return strip((i) => {
-    const behind = ((head - i) * direction + N) % N
-    return behind < tail ? scale(own(params), (tail - behind) / tail) : BLACK
+    const behind = (head - i) * direction
+    return behind >= 0 && behind < tail ? scale(own(params), (tail - behind) / tail) : BLACK
   })
 }
 
@@ -139,11 +131,11 @@ const PREVIEWS = new Map<string, Preview>(
     color_ripple: {
       group: 'Moving',
       name: 'Ripple',
-      description: 'A dark spot travels along a strip that gets brighter away from it.',
+      description: 'A soft spot of light travels along the strip.',
       color: 'one',
       draw: (t, p) => {
-        const center = steps(t, 12) % (N + 1)
-        return center === N ? fill(BLACK) : strip((i) => scale(own(p), Math.abs(center - i) / N))
+        const center = steps(t, 12) % N
+        return strip((i) => scale(own(p), 1 - Math.abs(center - i) / 5))
       },
     },
     scanner_effect: {
@@ -163,7 +155,7 @@ const PREVIEWS = new Map<string, Preview>(
     yoyo_theater: {
       group: 'Moving',
       name: 'Yoyo',
-      description: 'A point runs out and back, and the strip is lit from the start up to it.',
+      description: 'A point runs out and back, with the strip dimly lit behind it.',
       color: 'one',
       draw: yoyo,
     },

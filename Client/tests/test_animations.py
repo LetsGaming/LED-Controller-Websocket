@@ -294,3 +294,58 @@ def test_restarted_blink_waits_before_it_flashes(strip, monkeypatch):
     monkeypatch.setattr(strip, "show", show)
     animation.start()
     assert sleeps
+
+
+RED = {"red": 255, "green": 0, "blue": 0}
+
+
+@pytest.fixture
+def long_strip(strip_config):
+    from rpi_ws281x import Adafruit_NeoPixel
+
+    return Adafruit_NeoPixel(60, 18, 800000, 10, False, 200, 0)
+
+
+def red_levels(monkeypatch, name, strip, shows):
+    frame = run_briefly(monkeypatch, build(name, strip, validate_args(name, RED)), shows=shows)[shows - 1]
+    return [(pixel >> 16) & 255 for pixel in frame]
+
+
+def test_ripple_is_brightest_at_its_centre(long_strip, monkeypatch):
+    levels = red_levels(monkeypatch, "color_ripple", long_strip, 31)
+    assert levels[30] == 255 == max(levels)
+    assert levels[0] == 0 == levels[59]
+
+
+def test_yoyo_fades_behind_the_head(long_strip, monkeypatch):
+    levels = red_levels(monkeypatch, "yoyo_theater", long_strip, 41)
+    assert levels[40] == 255
+    assert levels[:41] == sorted(levels[:41])
+    assert not any(levels[41:])
+
+
+def test_scanner_tail_does_not_wrap(long_strip, monkeypatch):
+    levels = red_levels(monkeypatch, "scanner_effect", long_strip, 1)
+    assert [i for i, level in enumerate(levels) if level] == [0]
+
+
+def test_fade_reaches_both_colours(strip, monkeypatch):
+    args = validate_args("fade", {"from_red": 200, "from_green": 0, "from_blue": 0,
+                                  "to_red": 0, "to_green": 0, "to_blue": 100, "steps": 4})
+    first = [frame[0] for frame in run_briefly(monkeypatch, build("fade", strip, args), shows=10)]
+    assert first[0] == first[9] == utils.utils.Color(200, 0, 0)
+    assert first[4] == first[5] == utils.utils.Color(0, 0, 100)
+
+
+@pytest.mark.parametrize("count", [2, 3, 8])
+def test_custom_wheel_has_no_seam(count):
+    colors = [[255 if channel == index % 3 else 0 for channel in range(3)] for index in range(count)]
+    wheel = [utils.utils.custom_wheel(position, colors) for position in range(256)]
+
+    def channels(color):
+        return (color >> 16) & 255, (color >> 8) & 255, color & 255
+
+    largest = max(abs(a - b) for i in range(256) for a, b in zip(channels(wheel[i]), channels(wheel[i - 1])))
+    # One position is count / 256 of a whole transition between two colours.
+    assert largest <= 255 * count // 256 + 2
+    assert channels(wheel[0]) == tuple(colors[0])

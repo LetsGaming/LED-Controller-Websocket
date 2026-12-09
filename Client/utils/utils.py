@@ -51,17 +51,10 @@ def wheel(pos):
         return clamped_color(0, pos * 3, 255 - pos * 3)
 
 def custom_wheel(pos, colors):
-    """Generate custom colors across 0-255 positions."""
-    num_colors = len(colors)
-    color_segment = 255 // (num_colors - 1)
-    segment = min(pos // color_segment, num_colors - 2)
-    remainder = pos % color_segment
-    color_start = colors[segment]
-    color_end = colors[segment + 1]
-    r = color_start[0] + (color_end[0] - color_start[0]) * remainder // color_segment
-    g = color_start[1] + (color_end[1] - color_start[1]) * remainder // color_segment
-    b = color_start[2] + (color_end[2] - color_start[2]) * remainder // color_segment
-    return clamped_color(r, g, b)
+    """Blend through the colors over the positions 0-255, and from the last back to the first."""
+    segment, remainder = divmod(pos * len(colors), 256)
+    start, end = colors[segment], colors[(segment + 1) % len(colors)]
+    return clamped_color(*(a + (b - a) * remainder / 256 for a, b in zip(start, end)))
 
 def fade_wheel(wheel_value):
     """Apply fading effect to the rainbow color."""

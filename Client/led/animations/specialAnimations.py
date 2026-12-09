@@ -72,7 +72,7 @@ class Fade(Animation):
                     self.to_red, self.to_green, self.to_blue):
                 self.animationStarted = True
                 while not self.stopAnimation:
-                    for step in range(self.steps):
+                    for step in range(self.steps + 1):
                         if self.stopAnimation:
                             break
                         red = int(self.from_red + (self.to_red - self.from_red) * (step / self.steps))
@@ -164,7 +164,7 @@ class ScannerEffect(Animation):
                         for k in range(1, tail_length + 1):
                             if self.stopAnimation:
                                 break
-                            tail_index = (i - k) % num_pixels
+                            tail_index = i - k
                             tail_brightness = int(255 * (tail_length - k) / tail_length)
                             set_pixel(self.strip, tail_index, clamped_color(
                                 self.red * tail_brightness / 255,
@@ -190,7 +190,7 @@ class ScannerEffect(Animation):
                         for k in range(1, tail_length + 1):
                             if self.stopAnimation:
                                 break
-                            tail_index = (i + k) % num_pixels
+                            tail_index = i + k
                             tail_brightness = int(255 * (tail_length - k) / tail_length)
                             set_pixel(self.strip, tail_index, clamped_color(
                                 self.red * tail_brightness / 255,
@@ -208,7 +208,9 @@ class ScannerEffect(Animation):
             return False
 
 class YoyoTheater(Animation):
-    """Create a animation that goes down the strip with a yoyo and theater style"""
+    """A point runs down the strip and back, with the strip dimly lit behind it."""
+    FLOOR = 0.1
+
     def __init__(self, strip, red, green, blue, speed):
         super().__init__(self._yoyo_theater)
         self.strip = strip
@@ -222,7 +224,7 @@ class YoyoTheater(Animation):
         try:
             if validate_rgb_values(self.red, self.green, self.blue):
                 num_pixels = self.strip.numPixels()
-                scan_range = num_pixels * 2 - 2
+                scan_range = max(num_pixels * 2 - 2, 1)
                 self.animationStarted = True
 
                 while not self.stopAnimation:
@@ -232,35 +234,15 @@ class YoyoTheater(Animation):
                         for j in range(num_pixels):
                             self.strip.setPixelColor(j, 0)
 
-                        if i < num_pixels:
-                            pixel_index = i
-                        else:
-                            pixel_index = scan_range - i
+                        head = i if i < num_pixels else scan_range - i
+                        for pixel in range(head + 1):
+                            level = max(self.FLOOR, 1 - (head - pixel) / (self.tail_length + 1))
+                            set_pixel(self.strip, pixel, clamped_color(self.red * level, self.green * level, self.blue * level))
 
-                        brightness = 255 - int((pixel_index / num_pixels) * (self.tail_length + 1) * 255 / num_pixels)
-                        color = clamped_color(self.red * (brightness / 255), self.green * (brightness / 255), self.blue * (brightness / 255))
-
-                        for j in range(self.tail_length):
-                            tail_pixel_index = pixel_index - j - 1
-                            if tail_pixel_index >= 0:
-                                tail_brightness = int((self.tail_length - j) * brightness / (self.tail_length + 1))
-                                tail_color = clamped_color(self.red * (tail_brightness / 255), self.green * (tail_brightness / 255), self.blue * (tail_brightness / 255))
-                                set_pixel(self.strip, tail_pixel_index, tail_color)
-
-                        tail_end_index = pixel_index - self.tail_length - 1
-                        if tail_end_index >= 0:
-                            for j in range(tail_end_index, -1, -1):
-                                tail_brightness = int((j + 1) * brightness / (self.tail_length + 2))
-                                tail_color = clamped_color(self.red * (tail_brightness / 255), self.green * (tail_brightness / 255), self.blue * (tail_brightness / 255))
-                                set_pixel(self.strip, j, tail_color)
-
-                        set_pixel(self.strip, pixel_index, color)
                         self.strip.show()
 
                         self.sleep(1000 / (scan_range * num_pixels) / self.factor)
 
-                    set_pixel(self.strip, num_pixels - 1, 0)
-                    self.strip.show()
 
             else:
                 print("Couldn't Validate Colors")
@@ -302,16 +284,19 @@ class Breathing_Effect(Animation):
             return False
 
 class Color_Ripple(Animation):
-    """Create a ripple effect with a changing color."""
+    """A soft spot of light that travels along the strip."""
     def __init__(self, strip, red, green, blue, speed):
         super().__init__(self._color_ripple)
         self.strip = strip
+        self.red = red
+        self.green = green
+        self.blue = blue
         self.delay = 1 / 30 / speed_factor(speed)
-        self.start_color = Color(red, green, blue)
 
     def _color_ripple(self):
         try:
             num_pixels = self.strip.numPixels()
+            width = max(2, num_pixels // 6)
             self.animationStarted = True
 
             while not self.stopAnimation:
@@ -319,34 +304,10 @@ class Color_Ripple(Animation):
                     if self.stopAnimation:
                         break
                     for i in range(num_pixels):
-                        if self.stopAnimation:
-                            break
-                        distance = abs(center - i)
-                        brightness = int(255 * (1 - distance / num_pixels))
-                        color = clamped_color(
-                            self.start_color.r * (1 - brightness / 255),
-                            self.start_color.g * (1 - brightness / 255),
-                            self.start_color.b * (1 - brightness / 255)
-                        )
-                        self.strip.setPixelColor(i, color)
-
+                        level = max(0, 1 - abs(center - i) / width)
+                        self.strip.setPixelColor(i, clamped_color(self.red * level, self.green * level, self.blue * level))
                     self.strip.show()
                     self.sleep(self.delay)
-
-                for i in range(num_pixels):
-                    if self.stopAnimation:
-                        break
-                    self.strip.setPixelColor(i, Color(0, 0, 0, 0))
-
-                self.strip.show()
-                self.sleep(self.delay)
-
-            for i in range(num_pixels):
-                if self.stopAnimation:
-                    break
-                self.strip.setPixelColor(i, Color(0, 0, 0, 0))
-
-            self.strip.show()
 
         except Exception:
             LOGGER.exception("Animation color_ripple failed")
