@@ -803,7 +803,7 @@ make_backup() {
 
 # Only lines before the first section and inside [all] count. A line in [pi4] applies to that board alone,
 # so dtparam=audio=off there does not free the pin and dtparam=audio=on there is left alone.
-# BINMODE keeps the carriage returns with an awk built for Windows. With emit=0 it prints "<mode> <bytes of replaced lines>", with emit=1 the new file. Line endings and a BOM stay.
+# LC_ALL=C makes a BOM match by bytes. BINMODE keeps the carriage returns with an awk built for Windows. With emit=0 it prints "<mode> <bytes of replaced lines>", with emit=1 the new file. Line endings and a BOM stay.
 audio_awk='
 BEGIN { bom = "\357\273\277"; eff = 1 }
 {
@@ -835,7 +835,7 @@ END {
 set_audio_off() {
   local cfg=$1 status mode lost old_n new_n old_size new_size
   [[ -s $cfg ]] || return 2
-  status=$(awk -v BINMODE=3 -v emit=0 "$audio_awk" "$cfg") || return 2
+  status=$(LC_ALL=C awk -v BINMODE=3 -v emit=0 "$audio_awk" "$cfg") || return 2
   read -r mode lost <<<"$status"
   case $mode in
     none) return 1 ;;
@@ -845,7 +845,7 @@ set_audio_off() {
   [[ $lost =~ ^[0-9]+$ ]] || return 2
   make_backup "$cfg" || return 2
   boot_tmp=$(mktemp "$cfg.XXXXXX") || return 2
-  if ! awk -v BINMODE=3 -v emit=1 "$audio_awk" "$cfg" >"$boot_tmp"; then
+  if ! LC_ALL=C awk -v BINMODE=3 -v emit=1 "$audio_awk" "$cfg" >"$boot_tmp"; then
     drop_tmp
     return 2
   fi
@@ -1019,6 +1019,8 @@ finish_client() {
     log "client: set websocket.server_address in $config, then: sudo systemctl start $unit"
     return 0
   fi
+  # A unit that hit its start limit refuses to start until the failed state is cleared.
+  if [[ $state == failed ]]; then "$systemctl" reset-failed "$unit" || true; fi
   if { ((!need_start)) || start_service client; } && stays_up client; then
     log "client: the service runs. Log: journalctl -u $unit -f"
     return 0

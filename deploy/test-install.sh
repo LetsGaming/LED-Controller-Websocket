@@ -902,6 +902,7 @@ if LED_CONFIG_PYTHON=$work/badpy installer client --leds 5; then fail "failed ed
 real_awk=$(command -v awk)
 real_mv=$(command -v mv)
 real_mktemp=$(command -v mktemp)
+real_cp=$(command -v cp)
 mkdir "$work/bootstubs"
 cat >"$work/bootstubs/awk" <<FAKE
 #!/usr/bin/env bash
@@ -916,18 +917,41 @@ exec "$real_awk" "\$@"
 FAKE
 cat >"$work/bootstubs/mv" <<FAKE
 #!/usr/bin/env bash
-if [[ \${@: -1} == "\$LED_BOOT_CONFIG" ]]; then
+last=\${@: -1}
+if [[ \$last == "\$LED_BOOT_CONFIG" ]]; then
   case \${FAKE_BOOT_FAIL:-} in
     mv) exit 1 ;;
     term) kill -TERM \$PPID; sleep 2; exit 1 ;;
   esac
 fi
+if [[ \$last == *.led-backup && \${FAKE_BOOT_FAIL:-} == backupmv ]]; then exit 1; fi
 exec "$real_mv" "\$@"
 FAKE
 cat >"$work/bootstubs/mktemp" <<FAKE
 #!/usr/bin/env bash
-if [[ \${FAKE_BOOT_FAIL:-} == mktemp && \$* == *config.txt* ]]; then exit 1; fi
+tmpl=\${@: -1}
+case \${FAKE_BOOT_FAIL:-}:\$tmpl in
+  mktemp-config:*/config.txt.XXXXXX | mktemp-backup:*.led-backup.XXXXXX | mktemp-conf:*snd-blacklist.conf.XXXXXX) exit 1 ;;
+  full-config:*/config.txt.XXXXXX | full-conf:*snd-blacklist.conf.XXXXXX)
+    out=\$("$real_mktemp" "\$@") || exit 1
+    rm -f -- "\$out"
+    ln -s /dev/full "\$out" || exit 1
+    echo "\$out"
+    exit 0
+    ;;
+esac
 exec "$real_mktemp" "\$@"
+FAKE
+cat >"$work/bootstubs/cp" <<FAKE
+#!/usr/bin/env bash
+last=\${@: -1}
+if [[ \$last == *.led-backup.* ]]; then
+  case \${FAKE_BOOT_FAIL:-} in
+    cp) exit 1 ;;
+    cpshort) "$real_cp" "\$@"; : >"\$last"; exit 0 ;;
+  esac
+fi
+exec "$real_cp" "\$@"
 FAKE
 chmod +x "$work/bootstubs/"*
 
@@ -968,26 +992,53 @@ LED_BOOT_CONFIG=$work/boot/nothing.txt installer client --server 10.6.6.6 || fai
 [[ ! -e $work/boot/nothing.txt && ! -e $LED_MODPROBE_DIR ]] || fail "files written without a boot config"
 [[ $(cat "$FAKE_STATE/client") == active ]] || fail "service not started without a boot config"
 
-# boot_fails NAME: the boot step fails; the install stays, nothing starts, nothing reboots, exit is non-zero.
+# boot_fails MODE [off]: the boot step fails; the install stays, nothing starts, nothing reboots, exit is non-zero.
+# The boot config is unchanged, or with "off" it holds the new audio line (the modprobe step failed).
 boot_fails() {
-  local mode=$1
+  local mode=$1 expect=${2:-orig}
   reset_boot 'gpu_mem=16' 'dtparam=audio=on'
   cp "$LED_BOOT_CONFIG" "$work/orig"
+  printf 'gpu_mem=16
+dtparam=audio=off
+' >"$work/changed"
   fresh
   if FAKE_BOOT_FAIL=$mode PATH=$work/bootstubs:$PATH installer client --server 10.6.6.6 --reboot 2>/dev/null; then
     fail "a failed boot step ($mode) was reported as success"
   fi
-  cmp -s "$work/orig" "$LED_BOOT_CONFIG" || fail "boot config changed after $mode"
+  if [[ $expect == off ]]; then
+    cmp -s "$work/changed" "$LED_BOOT_CONFIG" || fail "boot config wrong after $mode"
+    grep -q "snd-blacklist.conf" "$work/log" || fail "no modprobe hint after $mode"
+  else
+    cmp -s "$work/orig" "$LED_BOOT_CONFIG" || fail "boot config changed after $mode"
+  fi
+  case $mode in
+    mktemp-backup | cp | cpshort | backupmv) [[ ! -s $backup ]] || fail "partial backup after $mode" ;;
+  esac
   no_leftovers
-  [[ ! -e $LED_MODPROBE_DIR || -z $(ls "$LED_MODPROBE_DIR") ]] || fail "modprobe file written after $mode"
+  [[ ! -e $LED_MODPROBE_DIR || -z $(ls "$LED_MODPROBE_DIR") ]] || fail "modprobe file or temp file left after $mode"
   [[ ! -e $FAKE_STATE/reboot ]] || fail "rebooted after $mode"
   ! grep -q "^start " "$FAKE_STATE/calls" || fail "started after $mode"
   grep -qx "enable led-client.service" "$FAKE_STATE/calls" || fail "service not enabled after $mode"
+  [[ -f $LED_UNIT_DIR/led-client.service ]] || fail "unit file missing after $mode"
   assert_version "$client" v1.0.0
+  grep -q "WARNING:" "$work/log" || fail "no warning for $mode"
+}
+full_ok() {
+  ln -s /dev/full "$work/fl" 2>/dev/null && [[ -L $work/fl ]] && ! (echo x >>"$work/fl") 2>/dev/null
+  local status=$?
+  rm -f "$work/fl"
+  return $status
 }
 echo "system: a failing boot step warns, keeps the install and starts nothing"
-for mode in awk empty short mv mktemp; do boot_fails "$mode"; grep -q "WARNING: .*boot settings" "$work/log" || fail "no warning for $mode"; done
+for mode in awk empty short mv mktemp-config mktemp-backup cp cpshort backupmv; do boot_fails "$mode"; done
 grep -q "By hand" "$work/log" || fail "no hand instructions"
+boot_fails mktemp-conf off
+if full_ok; then
+  boot_fails full-config
+  boot_fails full-conf off
+else
+  echo "  (no /dev/full or symlinks here: write-failure checks skipped)"
+fi
 
 echo "system: an interrupted run leaves no temp file"
 reset_boot 'dtparam=audio=on'
@@ -1032,6 +1083,7 @@ installer client || fail "re-run without --server"
 echo failed >"$FAKE_STATE/client"
 installer client || fail "re-run with a failed unit"
 [[ $(cat "$FAKE_STATE/client") == active ]] || fail "a failed unit was not started"
+grep -qx "reset-failed led-client.service" "$FAKE_STATE/calls" || fail "the failed state was not reset"
 echo activating >"$FAKE_STATE/client"
 if installer client; then fail "a unit that does not stay up was accepted"; fi
 grep -q "journal line" "$work/log" || fail "no log lines for a unit that does not stay up"
