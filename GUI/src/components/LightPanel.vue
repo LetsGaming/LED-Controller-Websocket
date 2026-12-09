@@ -9,14 +9,19 @@
         :revision="revision"
         @pick="(next) => send('custom_color', colorParams('', next))"
       />
-      <slot />
     </template>
 
     <template v-else>
       <InlineMessage v-if="failed" :text="strings.effectsFailed" retry @retry="load" />
       <p v-else-if="!effects" class="led-note">{{ strings.reading }}</p>
-      <EffectList v-else :effects="effects" :selected="selected" :disabled="disabled" @select="select" />
-      <slot />
+      <EffectList
+        v-else
+        :effects="effects"
+        :selected="selected"
+        :params="previewParams"
+        :disabled="disabled"
+        @select="select"
+      />
 
       <div v-if="spec" :key="spec.name" class="params">
         <div
@@ -49,13 +54,14 @@
         />
       </div>
     </template>
+
+    <div class="messages"><slot /></div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { colorParams, colorSlots, defaultParams, slotColor, validParams } from '../lib/effectColors'
-import { loadParams, saveParams } from '../lib/effectMemory'
 import { useRemount } from '../lib/useRemount'
 import { useEffects } from '../state/effects'
 import { strings } from '../strings'
@@ -68,7 +74,6 @@ import ParamSlider from './ParamSlider.vue'
 import Swatches from './Swatches.vue'
 
 const props = defineProps<{
-  memoryId: string
   rgb: Rgb | null
   effect: string | null
   params: Record<string, unknown>
@@ -92,10 +97,11 @@ const spec = computed(() => effects.value?.find(({ name }) => name === selected.
 
 const values = computed<Record<string, unknown>>(() => {
   if (!spec.value) return {}
-  const { name } = spec.value
-  const base = name === props.effect ? props.params : loadParams(props.memoryId, name)
+  const base = spec.value.name === props.effect ? props.params : {}
   return { ...defaultParams(spec.value), ...validParams(spec.value, base), ...draft.value }
 })
+
+const previewParams = computed(() => ({ ...(props.rgb && colorParams('', props.rgb)), ...values.value }))
 
 async function send(effect: string, params: Record<string, unknown>): Promise<void> {
   inFlight++
@@ -111,17 +117,14 @@ async function send(effect: string, params: Record<string, unknown>): Promise<vo
 function select(name: string): void {
   chosen.value = name
   draft.value = {}
-  const effect = effects.value!.find((item) => item.name === name)!
-  void send(name, validParams(effect, loadParams(props.memoryId, name)))
+  void send(name, {})
 }
 
 function change(patch: Record<string, unknown>): void {
   const { name } = spec.value!
   chosen.value = name
   draft.value = { ...draft.value, ...patch }
-  const params = { ...values.value }
-  saveParams(props.memoryId, name, params)
-  void send(name, params)
+  void send(name, { ...draft.value })
 }
 </script>
 
@@ -131,5 +134,23 @@ function change(patch: Record<string, unknown>): void {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--led-space-3);
+}
+
+.messages {
+  position: sticky;
+  bottom: var(--ion-safe-area-bottom, 0px);
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--led-space-2);
+  max-height: var(--led-messages-max);
+  overflow-y: auto;
+  padding: var(--led-space-2) 0;
+  background: var(--led-bg);
+}
+
+/* Without this, the empty wrapper still takes a grid gap. */
+.messages:empty {
+  display: none;
 }
 </style>

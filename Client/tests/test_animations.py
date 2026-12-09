@@ -1,9 +1,10 @@
+import threading
 import time
 
 import pytest
 
 import utils.utils
-from led.animations.customAnimations import Theater_Chase
+from led.animations.customAnimations import Strobe, Theater_Chase
 from led.animations.specialAnimations import Breathing_Effect, ScannerEffect, YoyoTheater
 from led.catalogue import EFFECTS, validate_args
 from led.controller import EFFECT_CLASSES
@@ -23,6 +24,11 @@ def checked_channels(monkeypatch):
             return super().__new__(cls, r, g, b, w)
 
     monkeypatch.setattr(utils.utils, "RGBW", CheckedRGBW)
+
+
+@pytest.fixture(autouse=True)
+def no_previous_strobe(monkeypatch):
+    monkeypatch.setattr(Strobe, "_last_cycle", float("-inf"), raising=False)
 
 
 def build(name, strip, args):
@@ -105,6 +111,74 @@ def test_yoyo_sleeps_in_short_slices(strip, monkeypatch):
     monkeypatch.setattr(time, "sleep", sleep)
     animation.start()
     assert len(sleeps) == 3 and max(sleeps) <= 0.1
+
+
+def record_strobe(monkeypatch, animation, cycles=1):
+    events = []
+
+    def show():
+        pixels = {animation.strip.getPixelColor(i) for i in range(animation.strip.numPixels())}
+        assert len(pixels) == 1
+        events.append(("show", pixels.pop()))
+        if sum(1 for kind, value in events if kind == "show") > cycles * 6:
+            animation.stopAnimation = True
+            events.pop()
+
+    monkeypatch.setattr(animation.strip, "show", show)
+    monkeypatch.setattr(time, "sleep", lambda seconds: animation.stopAnimation or events.append(("sleep", seconds)))
+    animation.start()
+    return events
+
+
+def test_strobe_flashes_three_times_per_second(strip, monkeypatch):
+    events = record_strobe(monkeypatch, Strobe(strip, 10, 20, 30))
+    color = utils.utils.Color(10, 20, 30)
+    assert [value for kind, value in events if kind == "show"] == [color, 0] * 3
+    sleeps = [value for kind, value in events if kind == "sleep"]
+    assert sleeps[:6] == [0.04, 0.08] * 3
+    assert max(sleeps[6:]) <= 0.1
+    assert sum(sleeps) == pytest.approx(1.0)
+
+
+def test_strobe_limits_white(strip, monkeypatch):
+    strip.setBrightness(200)
+    events = record_strobe(monkeypatch, Strobe(strip, 255, 255, 255))
+    assert events[0] == ("show", utils.utils.Color(161, 161, 161))
+
+
+def test_restarted_strobe_waits_for_the_rest_of_the_second(strip, monkeypatch):
+    monkeypatch.setattr(time, "monotonic", lambda: 100.0)
+    record_strobe(monkeypatch, Strobe(strip, 1, 2, 3))
+    monkeypatch.setattr(time, "monotonic", lambda: 100.25)
+    events = record_strobe(monkeypatch, Strobe(strip, 1, 2, 3))
+    first_flash = next(i for i, (kind, _) in enumerate(events) if kind == "show")
+    assert sum(value for _, value in events[:first_flash]) == pytest.approx(0.75)
+
+
+def test_strobe_counts_the_second_from_the_first_lit_frame(strip, monkeypatch):
+    clock = [100.0]
+    animation = Strobe(strip, 1, 2, 3)
+
+    def show():
+        clock[0] += 0.01
+        animation.stopAnimation = True
+
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(strip, "show", show)
+    animation.start()
+    assert Strobe._last_cycle == pytest.approx(100.01)
+
+
+@pytest.mark.parametrize("delay", [0.02, 0.5])
+def test_strobe_stops_quickly(strip, delay):
+    animation = Strobe(strip, 1, 2, 3)
+    thread = threading.Thread(target=animation.start, daemon=True)
+    thread.start()
+    time.sleep(delay)
+    animation.stopAnimation = True
+    thread.join(0.2)
+    assert not thread.is_alive()
 
 
 def test_failure_is_logged(strip, monkeypatch, caplog):

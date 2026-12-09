@@ -12,14 +12,15 @@ There is no authentication. See the security section of the [README](../README.m
 | `GET /led/strips/<id>` | | 200 `{"data": Strip}` |
 | `POST /led/strips/<id>/power` | `{"on": bool}` | 200 `{"data": Strip}` |
 | `POST /led/strips/<id>/brightness` | `{"brightness": 0..255}` | 200 `{"data": Strip}` |
-| `POST /led/strips/<id>/effect` | `{"effect": str, "params": {}}` | 200 `{"data": Strip}` |
+| `POST /led/strips/<id>/effect` | `{"effect": str, "params": {}, "brightness": 0..255}` | 200 `{"data": Strip}` |
 | `GET /led/effects` | | 200 `{"data": [Effect]}` |
 | `POST /led/all/set_online_state` | `{"online": bool}` | 200 `{"results": [Result]}` |
 | `POST /led/all/set_brightness` | `{"brightness": 0..255}` | 200 `{"results": [Result]}` |
 | `POST /led/all/<effect>` | the params object, may be `{}` | 200 `{"results": [Result]}` |
 
 - Every `POST` needs `Content-Type: application/json` and a JSON object of at most 64 KiB.
-- `params` is optional and can be partial. Missing values get their defaults.
+- `params` is optional and can be partial. Omitted params keep the last values that the strip used for this effect. A value that was never set has its default.
+- `brightness` of the effect route is optional. If you omit it, the brightness does not change.
 - Brightness and effect commands turn on a strip that is off.
 - The server waits up to 5 seconds for the reply of a strip.
 
