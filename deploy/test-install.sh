@@ -19,6 +19,11 @@ export LED_SKIP_USER=1
 export LED_HEALTH_SECONDS=1
 export FAKE_STATE=$work/state
 export LED_TTY=/dev/null
+export LED_APT=$work/apt
+export LED_BOOT_CONFIG=$work/boot/config.txt
+export LED_MODPROBE_DIR=$work/modprobe
+export LED_REBOOT=$work/reboot
+export LED_JOURNALCTL=$work/journalctl
 
 client=$LED_ROOT/client
 server=$LED_ROOT/server
@@ -39,11 +44,12 @@ if [[ $1 == -c ]]; then
 fi
 [[ $1 == -m && $2 == venv ]] || exit 1
 mkdir -p "$3/bin"
+[[ -z ${FAKE_NO_VENV_FILE:-} || ! -e $FAKE_NO_VENV_FILE ]] || exit 1
 cat >"$3/bin/python" <<'PY'
 #!/usr/bin/env bash
 [[ ${1:-} == -I ]] || exit 3
 shift
-[[ ${1:-} != -m || -z ${FAKE_PIP_FAIL:-} ]]
+[[ ${1:-} != -m ]] || [[ -z ${FAKE_PIP_FAIL:-} && ! -e ${FAKE_PIP_NEED:-/nonexistent} ]]
 PY
 printf '#!%s/bin/python\n' "$3" >"$3/bin/pip"
 chmod +x "$3/bin/python" "$3/bin/pip"
@@ -72,7 +78,31 @@ case $1 in
     ;;
 esac
 FAKE
-chmod +x "$LED_PYTHON" "$LED_SYSTEMCTL"
+cat >"$LED_APT" <<'FAKE'
+#!/usr/bin/env bash
+mkdir -p "$FAKE_STATE"
+echo "${DEBIAN_FRONTEND:-unset} $*" >>"$FAKE_STATE/apt"
+if [[ $1 == install ]]; then
+  [[ -z ${FAKE_APT_FAIL:-} ]] || exit 100
+  for arg in "$@"; do
+    case $arg in
+      python3-venv) [[ -z ${FAKE_NO_VENV_FILE:-} ]] || rm -f "$FAKE_NO_VENV_FILE" ;;
+      build-essential) [[ -z ${FAKE_PIP_NEED:-} ]] || rm -f "$FAKE_PIP_NEED" ;;
+    esac
+  done
+fi
+exit 0
+FAKE
+cat >"$LED_REBOOT" <<'FAKE'
+#!/usr/bin/env bash
+mkdir -p "$FAKE_STATE"
+echo reboot >>"$FAKE_STATE/reboot"
+FAKE
+cat >"$LED_JOURNALCTL" <<'FAKE'
+#!/usr/bin/env bash
+echo "journal line: $*"
+FAKE
+chmod +x "$LED_PYTHON" "$LED_SYSTEMCTL" "$LED_APT" "$LED_REBOOT" "$LED_JOURNALCTL"
 
 release() {
   local version=$1 part main out=$work/releases/download/$1 stage
@@ -712,5 +742,164 @@ grep -q "WARNING: no server address" "$work/log" || fail "no warning without a s
 fresh
 LED_TTY=$work/missing installer client --server 1.1.1.1 || fail "install with a server"
 ! grep -q WARNING "$work/log" || fail "warning although a server was given"
+
+reset_boot() {
+  rm -rf "$work/boot" "$LED_MODPROBE_DIR"
+  mkdir -p "$work/boot"
+  if (($#)); then printf '%s\n' "$@" >"$LED_BOOT_CONFIG"; fi
+}
+count_lines() { grep -c -- "$1" "$2" || true; }
+backup=$LED_BOOT_CONFIG.led-backup
+blacklist=$LED_MODPROBE_DIR/snd-blacklist.conf
+no_leftovers() {
+  [[ $(ls "$work/boot" | grep -vc -e '^config.txt$' -e '^config.txt.led-backup$' || true) == 0 ]] ||
+    fail "temp files left in the boot directory"
+}
+
+echo "system: venv support comes from apt only when it is missing"
+reset_boot
+fresh
+installer client --server 10.6.6.6 || fail "install"
+[[ ! -e $FAKE_STATE/apt ]] || fail "apt was used although nothing was missing"
+fresh
+: >"$work/no-venv"
+FAKE_NO_VENV_FILE=$work/no-venv installer client --server 10.6.6.6 || fail "install without venv support"
+grep -qx "noninteractive install -y --no-install-recommends python3-venv" "$FAKE_STATE/apt" ||
+  fail "python3-venv not installed through apt"
+assert_version "$client" v1.0.0
+fresh
+rm -rf "$LED_ROOT"
+: >"$work/no-venv"
+if FAKE_NO_VENV_FILE=$work/no-venv installer client --no-system; then fail "--no-system installed apt packages"; fi
+grep -q "python3-venv" "$work/log" || fail "no venv hint"
+[[ ! -e $FAKE_STATE/apt && ! -e $LED_ROOT ]] || fail "--no-system touched apt or the install root"
+if FAKE_APT_FAIL=1 FAKE_NO_VENV_FILE=$work/no-venv installer client; then fail "failed apt accepted"; fi
+grep -q "python3-venv" "$work/log" || fail "no venv hint after a failed apt"
+[[ ! -e $LED_ROOT ]] || fail "failed apt left files"
+
+echo "system: a pip failure installs the compiler packages and tries once more"
+fresh
+: >"$work/need-cc"
+FAKE_PIP_NEED=$work/need-cc installer client --server 10.6.6.6 || fail "install with a compiler install"
+grep -qx "noninteractive install -y --no-install-recommends build-essential python3-dev" "$FAKE_STATE/apt" ||
+  fail "build-essential not installed"
+assert_version "$client" v1.0.0
+fresh
+rm -rf "$LED_ROOT"
+if FAKE_PIP_FAIL=1 installer client; then fail "a second pip failure was ignored"; fi
+[[ $(count_lines "^noninteractive install" "$FAKE_STATE/apt") == 1 ]] || fail "apt install did not run exactly once"
+grep -q "pip failed. Nothing changed" "$work/log" || fail "wrong error after the retry"
+grep -q "build-essential python3-dev" "$work/log" || fail "no compiler hint"
+[[ ! -e $LED_ROOT ]] || fail "failed install left files"
+
+echo "system: the audio setting is replaced, backed up once and written once"
+reset_boot '# comment' 'dtparam=audio=on' 'gpu_mem=16'
+fresh
+installer client --server 10.6.6.6 || fail "install"
+[[ $(cat "$LED_BOOT_CONFIG") == $'# comment\ndtparam=audio=off\ngpu_mem=16' ]] || fail "audio line not replaced: $(cat "$LED_BOOT_CONFIG")"
+[[ $(cat "$backup") == $'# comment\ndtparam=audio=on\ngpu_mem=16' ]] || fail "backup is not the original"
+[[ $(cat "$blacklist") == "blacklist snd_bcm2835" ]] || fail "modprobe file missing"
+no_leftovers
+[[ ! -e $FAKE_STATE/reboot ]] || fail "rebooted without --reboot"
+! grep -q "^start " "$FAKE_STATE/calls" || fail "started although a reboot is needed"
+grep -qx "enable led-client.service" "$FAKE_STATE/calls" || fail "service not enabled"
+grep -q "reboot now: sudo reboot" "$work/log" || fail "no reboot line"
+grep -q "not tested on hardware" "$work/log" || fail "no hardware note"
+echo sentinel >"$backup"
+before=$(cat "$LED_BOOT_CONFIG" "$blacklist")
+installer client --server 10.6.6.6 || fail "second run"
+[[ $(cat "$LED_BOOT_CONFIG" "$blacklist") == "$before" ]] || fail "second run changed the boot files"
+[[ $(cat "$backup") == sentinel ]] || fail "backup was overwritten"
+grep -q "no change" "$work/log" || fail "second run did not report no change"
+[[ $(cat "$FAKE_STATE/client") == active ]] || fail "no change and a server: the service was not started"
+
+echo "system: an absent audio line is appended once"
+reset_boot 'gpu_mem=16'
+fresh
+installer client --server 10.6.6.6 || fail "install"
+[[ $(cat "$LED_BOOT_CONFIG") == $'gpu_mem=16\ndtparam=audio=off' ]] || fail "line not appended: $(cat "$LED_BOOT_CONFIG")"
+reset_boot 'gpu_mem=16' '[cm4]' 'otg_mode=1'
+fresh
+installer client --server 10.6.6.6 || fail "install"
+[[ $(cat "$LED_BOOT_CONFIG") == $'gpu_mem=16\n[cm4]\notg_mode=1\n[all]\ndtparam=audio=off' ]] ||
+  fail "line not added under [all]: $(cat "$LED_BOOT_CONFIG")"
+reset_boot
+printf 'gpu_mem=16' >"$LED_BOOT_CONFIG"
+fresh
+installer client --server 10.6.6.6 || fail "install"
+[[ $(cat "$LED_BOOT_CONFIG") == $'gpu_mem=16\ndtparam=audio=off' ]] || fail "missing newline not handled"
+[[ $(count_lines "dtparam=audio=off" "$LED_BOOT_CONFIG") == 1 ]] || fail "audio line added twice"
+no_leftovers
+
+echo "system: nothing to change means no reboot and a start, even with --reboot"
+reset_boot 'dtparam=audio=off'
+mkdir -p "$LED_MODPROBE_DIR"
+echo "blacklist snd_bcm2835" >"$blacklist"
+fresh
+installer client --server 10.6.6.6 --reboot || fail "install"
+[[ ! -e $backup ]] || fail "a backup was made without a change"
+[[ $(cat "$LED_BOOT_CONFIG") == "dtparam=audio=off" ]] || fail "boot config changed"
+[[ ! -e $FAKE_STATE/reboot ]] || fail "--reboot without a change rebooted"
+[[ $(cat "$FAKE_STATE/client") == active ]] || fail "service not started"
+grep -q "journalctl -u led-client.service" "$work/log" || fail "no log command"
+
+echo "system: --reboot with a change enables the service and reboots once"
+reset_boot 'dtparam=audio=on'
+fresh
+installer client --server 10.6.6.6 --reboot || fail "install"
+[[ $(count_lines reboot "$FAKE_STATE/reboot") == 1 ]] || fail "the reboot command did not run exactly once"
+grep -qx "enable led-client.service" "$FAKE_STATE/calls" || fail "service not enabled"
+! grep -q "^start " "$FAKE_STATE/calls" || fail "started before the reboot"
+
+echo "system: no server address enables the service and does not start it"
+reset_boot 'dtparam=audio=off'
+mkdir -p "$LED_MODPROBE_DIR"
+echo "blacklist snd_bcm2835" >"$blacklist"
+fresh
+installer client || fail "install"
+grep -qx "enable led-client.service" "$FAKE_STATE/calls" || fail "service not enabled"
+! grep -q "^start " "$FAKE_STATE/calls" || fail "started without a server address"
+[[ ! -e $FAKE_STATE/reboot ]] || fail "rebooted"
+
+echo "system: a start that fails prints the log and keeps the install"
+fresh
+if FAKE_START_FAIL=client installer client --server 10.6.6.6; then fail "a failed start was reported as success"; fi
+grep -q "journal line: -u led-client.service" "$work/log" || fail "no log lines after a failed start"
+assert_version "$client" v1.0.0
+! grep -q "^stop " "$FAKE_STATE/calls" || fail "a failed first start was rolled back"
+
+echo "system: --no-system, --no-service and the server install touch no system file"
+reset_boot 'dtparam=audio=on'
+fresh
+installer client --server 10.6.6.6 --no-system --reboot || fail "install with --no-system"
+installer client --server 10.6.6.6 --no-service || fail "install with --no-service"
+installer server || fail "server install"
+[[ $(cat "$LED_BOOT_CONFIG") == "dtparam=audio=on" ]] || fail "boot config changed"
+[[ ! -e $backup && ! -e $LED_MODPROBE_DIR && ! -e $FAKE_STATE/apt && ! -e $FAKE_STATE/reboot ]] ||
+  fail "a system file or apt was used"
+
+echo "system: a failed install or config step leaves the boot files alone"
+reset_boot 'dtparam=audio=on'
+fresh
+rm -rf "$LED_ROOT"
+if FAKE_PIP_FAIL=1 installer client --server 10.6.6.6; then fail "pip failure ignored"; fi
+fresh
+if LED_CONFIG_PYTHON=$work/badpy installer client --leds 5; then fail "failed edit accepted"; fi
+[[ $(cat "$LED_BOOT_CONFIG") == "dtparam=audio=on" ]] || fail "boot config changed after a failure"
+[[ ! -e $backup && ! -e $LED_MODPROBE_DIR ]] || fail "boot files written after a failure"
+
+echo "system: update runs no system step"
+reset_boot 'dtparam=audio=off'
+mkdir -p "$LED_MODPROBE_DIR"
+echo "blacklist snd_bcm2835" >"$blacklist"
+fresh
+installer client --server 10.6.6.6 || fail "install"
+reset_boot 'dtparam=audio=on'
+latest v2.0.0
+: >"$FAKE_STATE/apt"
+update || fail "update"
+assert_version "$client" v2.0.0
+[[ $(cat "$LED_BOOT_CONFIG") == "dtparam=audio=on" ]] || fail "led-update changed the boot config"
+[[ ! -s $FAKE_STATE/apt && ! -e $FAKE_STATE/reboot ]] || fail "led-update used apt or rebooted"
 
 echo "PASS"
