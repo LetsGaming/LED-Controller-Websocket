@@ -5,7 +5,8 @@ from utils.utils import *
 
 class Color_Wipe(Animation):
     """Wipe color across display a pixel at a time."""
-    def __init__(self, strip, red, green, blue):
+    def __init__(self, strip, red, green, blue, speed):
+        self.delay = 0.05 / speed_factor(speed)
         super().__init__(self._color_wipe)
         self.strip = strip
         self.red = red
@@ -23,13 +24,13 @@ class Color_Wipe(Animation):
                             break
                         self.strip.setPixelColor(i, color)  # Set pixel color to the specified color
                         self.strip.show()  # Update the LED strip with the new color
-                        time.sleep(0.05)  # Pause for a short duration
+                        self.sleep(self.delay)
                     for i in range(self.strip.numPixels()):
                         if self.stopAnimation:
                             break
                         self.strip.setPixelColor(i, 0)  # Set pixel color to black (turn off the pixel)
                         self.strip.show()  # Update the LED strip
-                        time.sleep(0.05)  # Pause for a short duration
+                        self.sleep(self.delay)
             else:
                 return False
         except Exception:
@@ -38,7 +39,8 @@ class Color_Wipe(Animation):
 
 class Theater_Chase(Animation):
     """Movie theater light style chaser animation."""
-    def __init__(self, strip, red, green, blue):
+    def __init__(self, strip, red, green, blue, speed):
+        self.delay = 0.05 / speed_factor(speed)
         super().__init__(self._theater_chase)
         self.strip = strip
         self.red = red
@@ -62,7 +64,7 @@ class Theater_Chase(Animation):
                                     break
                                 set_pixel(self.strip, i + q, color)  # Set color to the pixel
                             self.strip.show()  # Update the LED strip
-                            time.sleep(0.05)  # Pause for a short duration
+                            self.sleep(self.delay)
                             if self.stopAnimation:
                                 break
                             for i in range(0, self.strip.numPixels(), 3):
@@ -85,17 +87,13 @@ class Strobe(Animation):
     # Shared by all instances: a new command restarts the effect and must not add flashes.
     _last_cycle = float("-inf")
 
-    def __init__(self, strip, red, green, blue):
+    def __init__(self, strip, red, green, blue, speed):
         super().__init__(self._strobe)
+        self.cycle_seconds = self.CYCLE_SECONDS * 4 ** ((100 - speed) / 99)
         self.strip = strip
         self.red = red
         self.green = green
         self.blue = blue
-
-    def _sleep(self, seconds):
-        while seconds > 0 and not self.stopAnimation:
-            time.sleep(min(seconds, 0.1))
-            seconds -= 0.1
 
     def _fill(self, color):
         for i in range(self.strip.numPixels()):
@@ -105,9 +103,9 @@ class Strobe(Animation):
     def _strobe(self):
         try:
             if validate_rgb_values(self.red, self.green, self.blue):
-                pause = self.CYCLE_SECONDS - self.FLASHES * (self.ON_SECONDS + self.OFF_SECONDS)
+                pause = self.cycle_seconds - self.FLASHES * (self.ON_SECONDS + self.OFF_SECONDS)
                 self.animationStarted = True
-                self._sleep(Strobe._last_cycle + self.CYCLE_SECONDS - time.monotonic())
+                self.sleep(Strobe._last_cycle + self.CYCLE_SECONDS - time.monotonic())
                 while not self.stopAnimation:
                     color = Color(*limit_white(self.strip, self.red, self.green, self.blue))
                     for flash in range(self.FLASHES):
@@ -119,7 +117,7 @@ class Strobe(Animation):
                         time.sleep(self.ON_SECONDS)
                         self._fill(0)
                         time.sleep(self.OFF_SECONDS)
-                    self._sleep(pause)
+                    self.sleep(pause)
             else:
                 return False
         except Exception:
@@ -128,14 +126,14 @@ class Strobe(Animation):
 
 class Color_Chase(Animation):
     """Create a animation that chases down the strip."""
-    def __init__(self, strip, red, green, blue):
+    def __init__(self, strip, red, green, blue, speed):
         super().__init__(self._color_chase)
         self.strip = strip
         self.red = red
         self.green = green
         self.blue = blue
 
-        self.wait_ms = 50
+        self.delay = 0.05 / speed_factor(speed)
 
     def _color_chase(self):
         try:
@@ -184,7 +182,7 @@ class Color_Chase(Animation):
                             set_pixel(self.strip, i - tail_length, 0)
                             self.strip.show()
 
-                        time.sleep(self.wait_ms / 1000.0)
+                        self.sleep(self.delay)
                         if self.stopAnimation:
                             break
                     # Turn off the remaining tail
@@ -202,8 +200,9 @@ class Color_Chase(Animation):
         
 class Custom_Rainbow_Cycle(Animation):
     """Draw custom color cycle that uniformly distributes itself across all pixels."""
-    def __init__(self, strip, colors):
+    def __init__(self, strip, colors, speed):
         super().__init__(self._custom_rainbow_cycle)
+        self.delay = 0.02 / speed_factor(speed)
         self.strip = strip
         self.colors = colors
 
@@ -220,7 +219,7 @@ class Custom_Rainbow_Cycle(Animation):
                             break
                         self.strip.setPixelColor(i, custom_wheel((int(i * 256 / self.strip.numPixels()) + j) & 255, self.colors))
                     self.strip.show()
-                    time.sleep(0.02)
+                    self.sleep(self.delay)
         except Exception:
             LOGGER.exception("Animation custom_rainbow_cycle failed")
             return False

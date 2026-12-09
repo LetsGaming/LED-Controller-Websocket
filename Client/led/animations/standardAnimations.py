@@ -5,8 +5,9 @@ from utils.utils import *
 
 class Rainbow_Cycle(Animation):
     """Draw rainbow that uniformly distributes itself across all pixels."""
-    def __init__(self, strip):
+    def __init__(self, strip, speed):
         super().__init__(self._rainbow_cycle)
+        self.delay = 0.02 / speed_factor(speed)
         self.strip = strip
 
     def _rainbow_cycle(self):
@@ -21,22 +22,22 @@ class Rainbow_Cycle(Animation):
                             break
                         self.strip.setPixelColor(i, wheel((int(i * 256 / self.strip.numPixels()) + j) & 255))
                     self.strip.show()
-                    time.sleep(0.02)
+                    self.sleep(self.delay)
         except Exception:
             LOGGER.exception("Animation rainbow_cycle failed")
             return False
 
 class Rainbow_Comet(Animation):
     """Create a comet effect with a rainbow tail that moves along the LED strip."""
-    def __init__(self, strip):
+    def __init__(self, strip, speed):
         super().__init__(self._rainbow_comet)
+        self.delay = 0.1 / speed_factor(speed)
         self.strip = strip
 
     def _rainbow_comet(self):
         try:
             num_pixels = self.strip.numPixels()
             tail_length = int((num_pixels * 5) / 100) 
-            comet_speed = 0.1
             self.animationStarted = True
             while not self.stopAnimation:
                 for i in range(num_pixels):
@@ -48,7 +49,7 @@ class Rainbow_Comet(Animation):
                         color = wheel((i + j) & 255)  # Get rainbow color based on pixel position
                         set_pixel(self.strip, i - j, color)  # Set pixel color for the tail
                     self.strip.show()
-                    time.sleep(comet_speed)
+                    self.sleep(self.delay)
                     for j in range(tail_length + 1):
                         if self.stopAnimation:
                             break
@@ -59,8 +60,9 @@ class Rainbow_Comet(Animation):
 
 class Theater_Chase_Rainbow(Animation):
     """Rainbow movie theater light style chaser animation."""
-    def __init__(self, strip):
+    def __init__(self, strip, speed):
         super().__init__(self._theater_chase_rainbow)
+        self.delay = 0.05 / speed_factor(speed)
         self.strip = strip
 
     def _theater_chase_rainbow(self):
@@ -78,7 +80,7 @@ class Theater_Chase_Rainbow(Animation):
                                 break
                             set_pixel(self.strip, i + q, wheel((i + j) % 255))
                         self.strip.show()
-                        time.sleep(0.05)
+                        self.sleep(self.delay)
                         for i in range(0, self.strip.numPixels(), 3):
                             if self.stopAnimation:
                                 break
@@ -89,8 +91,9 @@ class Theater_Chase_Rainbow(Animation):
         
 class Rainbow_Bounce(Animation):
     """Bounce a rainbow color back and forth across the LED strip."""
-    def __init__(self, strip):
+    def __init__(self, strip, speed):
         super().__init__(self._rainbow_bounce)
+        self.delay = 0.05 / speed_factor(speed)
         self.strip = strip
         self.position = 0
         self.direction = 1
@@ -107,7 +110,7 @@ class Rainbow_Bounce(Animation):
                     self.strip.setPixelColor(i, fade_wheel((i + self.position) & 255))
 
                 self.strip.show()
-                time.sleep(0.05)
+                self.sleep(self.delay)
 
                 self.position += self.direction
 
@@ -127,8 +130,9 @@ class Rainbow_Bounce(Animation):
 
 class Random_Bounce(Animation):
     """Bounce a random color back and forth across the LED strip."""
-    def __init__(self, strip):
+    def __init__(self, strip, speed):
         super().__init__(self._color_bounce)
+        self.delay = 0.05 / speed_factor(speed)
         self.strip = strip
         self.color = Color(random.randint(0, 255), random.randint(0, 255), random.randint(0, 255))
         self.position = 0
@@ -156,7 +160,7 @@ class Random_Bounce(Animation):
                 # Set the current position with the full color
                 set_pixel(self.strip, self.position, self.color)
                 self.strip.show()
-                time.sleep(0.05)
+                self.sleep(self.delay)
 
                 # Fade in the next position
                 next_position = (self.position + self.direction) % num_pixels

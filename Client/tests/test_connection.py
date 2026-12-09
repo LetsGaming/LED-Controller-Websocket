@@ -87,9 +87,9 @@ def test_zero_and_false_are_kept(handler):
 
 
 def test_start_effect(handler):
-    result = handler.execute(command("start_effect", {"effect": "blink", "params": {"blinking_speed": 3}}))
+    result = handler.execute(command("start_effect", {"effect": "blink", "params": {"speed": 3}}))
     assert result["ok"] is True
-    assert (result["state"]["effect"], result["state"]["params"]["blinking_speed"]) == ("blink", 3)
+    assert (result["state"]["effect"], result["state"]["params"]["speed"]) == ("blink", 3)
 
 
 def test_start_effect_with_brightness(handler):

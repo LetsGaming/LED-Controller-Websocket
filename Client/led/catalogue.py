@@ -31,38 +31,39 @@ COLOR_DEFAULTS = {
 CHANNEL_MAX = 255
 MIN_COLORS = 2
 MAX_COLORS = 8
+SPEED = Param("speed", 1, 100, 50, "Speed")
+# Strobe already flashes at the limit, so its speed can only slow it down.
+STROBE_SPEED = Param("speed", 1, 100, 100, "Speed")
 
 EFFECTS: dict[str, Effect] = {
     effect.name: effect
     for effect in (
         Effect("white", "White", "none"),
-        Effect("rainbow_cycle", "Rainbow Cycle", "none"),
-        Effect("rainbow_comet", "Rainbow Comet", "none"),
-        Effect("theater_chase_rainbow", "Theater Chase Rainbow", "none"),
-        Effect("rainbow_bounce", "Rainbow Bounce", "none"),
-        Effect("random_bounce", "Random Bounce", "none"),
+        Effect("rainbow_cycle", "Rainbow Cycle", "none", (SPEED,)),
+        Effect("rainbow_comet", "Rainbow Comet", "none", (SPEED,)),
+        Effect("theater_chase_rainbow", "Theater Chase Rainbow", "none", (SPEED,)),
+        Effect("rainbow_bounce", "Rainbow Bounce", "none", (SPEED,)),
+        Effect("random_bounce", "Random Bounce", "none", (SPEED,)),
         Effect("custom_color", "Custom Color", "one"),
         Effect("custom_fill", "Custom Fill", "one", (Param("percentage", 0, 100, 50, "Filled part (%)"),)),
-        Effect("color_wipe", "Color Wipe", "one"),
-        Effect("theater_chase", "Theater Chase", "one"),
-        Effect("strobe", "Strobe", "one"),
-        Effect("color_chase", "Color Chase", "one"),
-        Effect("blink", "Blink", "one", (Param("blinking_speed", 1, 20, 2, "Speed"),)),
-        Effect("sparkle", "Sparkle", "one", (Param("sparkle_count", 1, 100, 20, "Sparkles"),)),
+        Effect("color_wipe", "Color Wipe", "one", (SPEED,)),
+        Effect("theater_chase", "Theater Chase", "one", (SPEED,)),
+        Effect("strobe", "Strobe", "one", (STROBE_SPEED,)),
+        Effect("color_chase", "Color Chase", "one", (SPEED,)),
+        Effect("blink", "Blink", "one", (SPEED,)),
+        Effect("sparkle", "Sparkle", "one", (Param("sparkle_count", 1, 100, 20, "Sparkles"), SPEED)),
         Effect("scanner_effect", "Scanner Effect", "one", (
-            Param("scan_speed", 1, 200, 50, "Speed"),
             Param("tail_length", 1, 50, 8, "Tail length"),
+            SPEED,
         )),
-        Effect("yoyo_theater", "Yoyo Theater", "one", (Param("yoyo_speed", 1, 5000, 1000, "Cycle length"),)),
-        Effect("breathing_effect", "Breathing Effect", "one", (
-            Param("breathing_duration", 1, 30, 4, "Seconds per half breath"),
-        )),
-        Effect("color_ripple", "Color Ripple", "one", (Param("ripple_speed", 1, 100, 30, "Speed"),)),
+        Effect("yoyo_theater", "Yoyo Theater", "one", (SPEED,)),
+        Effect("breathing_effect", "Breathing Effect", "one", (SPEED,)),
+        Effect("color_ripple", "Color Ripple", "one", (SPEED,)),
         Effect("fade", "Fade", "two", (
             Param("steps", 2, 200, 50, "Steps"),
-            Param("fading_speed", 1, 20, 2, "Speed"),
+            SPEED,
         )),
-        Effect("custom_rainbow_cycle", "Custom Rainbow Cycle", "list"),
+        Effect("custom_rainbow_cycle", "Custom Rainbow Cycle", "list", (SPEED,)),
     )
 }
 

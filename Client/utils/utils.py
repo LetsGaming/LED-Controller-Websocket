@@ -1,3 +1,5 @@
+import time
+
 from utils.logger import LOGGER
 
 def validate_rgb_values(red, green, blue):
@@ -18,6 +20,10 @@ def is_within_range(value, range_start, range_end):
 def set_pixel(strip, index: int, color: int) -> None:
     if 0 <= index < strip.numPixels():
         strip.setPixelColor(index, color)
+
+def speed_factor(speed: int) -> float:
+    """How much faster than at speed 50: a quarter at 1, four times at 100."""
+    return 4 ** ((speed - 50) / 50)
 
 def clamp_channel(value: float) -> int:
     return max(0, min(255, int(value)))
@@ -76,6 +82,12 @@ class Animation():
 
     def start(self):
         self._animation_func()
+
+    def sleep(self, seconds):
+        # In slices, so that a stop request never waits for a slow effect.
+        while seconds > 0 and not self.stopAnimation:
+            time.sleep(min(seconds, 0.1))
+            seconds -= 0.1
 
 """
     Same as in rpi_ws281x.Color and rpi_ws281x.RGBW

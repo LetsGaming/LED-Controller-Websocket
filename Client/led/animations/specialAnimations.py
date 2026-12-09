@@ -20,27 +20,30 @@ def fill_color(strip, red, green, blue):
 
 class Blink(Animation):
     """Blink all LEDs on and off."""
-    def __init__(self, strip, red, green, blue, blinking_speed):
+    # Photosensitivity limit: never more than 3 flashes per second.
+    MIN_PERIOD = 1 / 3
+    # Shared by all instances: a new command restarts the effect and must not add flashes.
+    _last_onset = float("-inf")
+
+    def __init__(self, strip, red, green, blue, speed):
         super().__init__(self._blink)
         self.strip = strip
         self.red = red
         self.green = green
         self.blue = blue
-        self.blinking_speed = int(blinking_speed)
+        self.half_period = max(0.5 / speed_factor(speed), self.MIN_PERIOD / 2)
 
     def _blink(self):
         try:
             if validate_rgb_values(self.red, self.green, self.blue):
                 self.animationStarted = True
+                self.sleep(Blink._last_onset + self.MIN_PERIOD - time.monotonic())
                 while not self.stopAnimation:
-                    if self.stopAnimation:
-                        break
+                    Blink._last_onset = time.monotonic()
                     fill_color(self.strip, self.red, self.green, self.blue)
-                    time.sleep(1 / self.blinking_speed)
+                    self.sleep(self.half_period)
                     fill_color(self.strip, 0, 0, 0)
-                    time.sleep(1 / self.blinking_speed)
-                    if self.stopAnimation:
-                        break
+                    self.sleep(self.half_period)
             else:
                 return False
         except Exception:
@@ -50,7 +53,7 @@ class Blink(Animation):
 
 class Fade(Animation):
     """Fade the LEDs from one color to another."""
-    def __init__(self, strip, from_red, from_green, from_blue, to_red, to_green, to_blue, steps, fading_speed):
+    def __init__(self, strip, from_red, from_green, from_blue, to_red, to_green, to_blue, steps, speed):
         super().__init__(self._fade)
         self.strip = strip
         self.from_red = from_red
@@ -59,7 +62,7 @@ class Fade(Animation):
         self.to_red = to_red
         self.to_green = to_green
         self.to_blue = to_blue
-        self.fading_speed = int(fading_speed)
+        self.factor = speed_factor(speed)
         self.steps = int(steps)
         self.direction = 1  # 1 for forward, -1 for backward
 
@@ -76,14 +79,14 @@ class Fade(Animation):
                         green = int(self.from_green + (self.to_green - self.from_green) * (step / self.steps))
                         blue = int(self.from_blue + (self.to_blue - self.from_blue) * (step / self.steps))
                         fill_color(self.strip, red, green, blue)
-                        time.sleep(0.08)
+                        self.sleep(0.08 / self.factor)
                         if self.stopAnimation:
                             break
                     self.direction *= -1  # Reverse the direction
                     self.from_red, self.to_red = self.to_red, self.from_red
                     self.from_green, self.to_green = self.to_green, self.from_green
                     self.from_blue, self.to_blue = self.to_blue, self.from_blue
-                    time.sleep(1 / self.fading_speed)
+                    self.sleep(0.5 / self.factor)
             else:
                 return False
         except Exception:
@@ -92,13 +95,14 @@ class Fade(Animation):
 
 class Sparkle(Animation):
     """Create a sparkling effect on the LEDs."""
-    def __init__(self, strip, red, green, blue, sparkle_count):
+    def __init__(self, strip, red, green, blue, sparkle_count, speed):
         super().__init__(self._sparkle)
         self.strip = strip
         self.red = red
         self.green = green
         self.blue = blue
         self.sparkle_count = int(sparkle_count)
+        self.delay = 0.8 / speed_factor(speed)
 
     def _sparkle(self):
         try:
@@ -119,7 +123,7 @@ class Sparkle(Animation):
                         darkened_color = clamped_color(self.red * brightness, self.green * brightness, self.blue * brightness)
                         set_pixel(self.strip, pixel_index, darkened_color)
                     self.strip.show()
-                    time.sleep(.8)
+                    self.sleep(self.delay)
             else:
                 return False
         except Exception:
@@ -128,13 +132,13 @@ class Sparkle(Animation):
 
 class ScannerEffect(Animation):
     """Create a scanner animation with a tail."""
-    def __init__(self, strip, red, green, blue, scan_speed, tail_length):
+    def __init__(self, strip, red, green, blue, tail_length, speed):
         super().__init__(self._scanner_effect)
         self.strip = strip
         self.red = red
         self.green = green
         self.blue = blue
-        self.scan_speed = int(scan_speed)
+        self.delay = 0.02 / speed_factor(speed)
         self.tail_length = int(tail_length)
 
     def _scanner_effect(self):
@@ -169,7 +173,7 @@ class ScannerEffect(Animation):
                             ))
 
                         self.strip.show()
-                        time.sleep(1 / self.scan_speed)
+                        self.sleep(self.delay)
 
                     for i in range(num_pixels - 2, 0, -1):
                         if self.stopAnimation:
@@ -195,7 +199,7 @@ class ScannerEffect(Animation):
                             ))
 
                         self.strip.show()
-                        time.sleep(1 / self.scan_speed)
+                        self.sleep(self.delay)
             else:
                 print("Couldn't validate colors")
                 return False
@@ -205,19 +209,14 @@ class ScannerEffect(Animation):
 
 class YoyoTheater(Animation):
     """Create a animation that goes down the strip with a yoyo and theater style"""
-    def __init__(self, strip, red, green, blue, yoyo_speed):
+    def __init__(self, strip, red, green, blue, speed):
         super().__init__(self._yoyo_theater)
         self.strip = strip
         self.red = red
         self.green = green
         self.blue = blue
-        self.yoyo_speed = int(yoyo_speed)
+        self.factor = speed_factor(speed)
         self.tail_length = 8
-
-    def _sleep(self, seconds):
-        while seconds > 0 and not self.stopAnimation:
-            time.sleep(min(seconds, 0.1))
-            seconds -= 0.1
 
     def _yoyo_theater(self):
         try:
@@ -258,7 +257,7 @@ class YoyoTheater(Animation):
                         set_pixel(self.strip, pixel_index, color)
                         self.strip.show()
 
-                        self._sleep(self.yoyo_speed / (scan_range * num_pixels))
+                        self.sleep(1000 / (scan_range * num_pixels) / self.factor)
 
                     set_pixel(self.strip, num_pixels - 1, 0)
                     self.strip.show()
@@ -271,13 +270,13 @@ class YoyoTheater(Animation):
             return False
 
 class Breathing_Effect(Animation):
-    def __init__(self, strip, red, green, blue, breathing_duration):
+    def __init__(self, strip, red, green, blue, speed):
         super().__init__(self._breathing_effect)
         self.strip = strip
         self.red = red
         self.green = green
         self.blue = blue
-        self.breathing_duration = int(breathing_duration)
+        self.delay = 0.08 / speed_factor(speed)
 
     def _breathing_effect(self):
         """Create a breathing effect by gradually scaling the color."""
@@ -294,7 +293,7 @@ class Breathing_Effect(Animation):
                         for i in range(self.strip.numPixels()):
                             self.strip.setPixelColor(i, color)
                         self.strip.show()
-                        time.sleep(self.breathing_duration / steps)
+                        self.sleep(self.delay)
             else:
                 print("Couldn't Validate Colors")
                 return False
@@ -304,10 +303,10 @@ class Breathing_Effect(Animation):
 
 class Color_Ripple(Animation):
     """Create a ripple effect with a changing color."""
-    def __init__(self, strip, red, green, blue, ripple_speed):
+    def __init__(self, strip, red, green, blue, speed):
         super().__init__(self._color_ripple)
         self.strip = strip
-        self.ripple_speed = int(ripple_speed)
+        self.delay = 1 / 30 / speed_factor(speed)
         self.start_color = Color(red, green, blue)
 
     def _color_ripple(self):
@@ -332,7 +331,7 @@ class Color_Ripple(Animation):
                         self.strip.setPixelColor(i, color)
 
                     self.strip.show()
-                    time.sleep(1 / self.ripple_speed)
+                    self.sleep(self.delay)
 
                 for i in range(num_pixels):
                     if self.stopAnimation:
@@ -340,7 +339,7 @@ class Color_Ripple(Animation):
                     self.strip.setPixelColor(i, Color(0, 0, 0, 0))
 
                 self.strip.show()
-                time.sleep(1 / self.ripple_speed)
+                self.sleep(self.delay)
 
             for i in range(num_pixels):
                 if self.stopAnimation:

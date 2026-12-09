@@ -77,7 +77,7 @@ describe('frame', () => {
   })
 
   it('never lights a pixel more than three times in one second', () => {
-    const params = { blinking_speed: 20, scan_speed: 200, ripple_speed: 100, fading_speed: 20, sparkle_count: 100 }
+    const params = { speed: 100, sparkle_count: 100 }
     for (const name of names) {
       const frames = times(12).map((seconds) => frame(name, seconds, params))
       for (let pixel = 0; pixel < PREVIEW_PIXELS; pixel++) {

@@ -30,7 +30,7 @@ describe('strip routes', () => {
   it.each([
     ['setPower', () => api.setPower('s1', false), '/led/strips/s1/power', { on: false }],
     ['setBrightness', () => api.setBrightness('s1', 128), '/led/strips/s1/brightness', { brightness: 128 }],
-    ['startEffect', () => api.startEffect('s1', 'blink', { blinking_speed: 3 }), '/led/strips/s1/effect', { effect: 'blink', params: { blinking_speed: 3 } }],
+    ['startEffect', () => api.startEffect('s1', 'blink', { speed: 3 }), '/led/strips/s1/effect', { effect: 'blink', params: { speed: 3 } }],
     ['startEffect without params', () => api.startEffect('s1', 'white'), '/led/strips/s1/effect', { effect: 'white' }],
   ])('%s posts and unwraps data', async (_name, call, path, body) => {
     reply({ data: strip })

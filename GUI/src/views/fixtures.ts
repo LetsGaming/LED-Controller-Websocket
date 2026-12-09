@@ -12,7 +12,7 @@ export const strip = (id: string, name: string, state: Partial<StripState> = {})
 export const effects: EffectSpec[] = [
   { name: 'white', label: 'White', color: 'none', params: [] },
   { name: 'custom_color', label: 'Custom Color', color: 'one', params: [] },
-  { name: 'blink', label: 'Blink', color: 'one', params: [{ name: 'blinking_speed', min: 1, max: 20, default: 2, label: 'Speed' }] },
+  { name: 'blink', label: 'Blink', color: 'one', params: [{ name: 'speed', min: 1, max: 100, default: 50, label: 'Speed' }] },
   { name: 'fade', label: 'Fade', color: 'two', params: [] },
   { name: 'custom_rainbow_cycle', label: 'Custom Rainbow Cycle', color: 'list', params: [] },
 ]

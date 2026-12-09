@@ -144,7 +144,7 @@ def test_all_runs_in_parallel(service, hub):
 @pytest.mark.parametrize("call", [
     lambda service: service.all_power("on"),
     lambda service: service.all_brightness(256),
-    lambda service: service.all_effect("blink", {"blinking_speed": 0}),
+    lambda service: service.all_effect("blink", {"speed": 0}),
     lambda service: service.all_effect("nope", {}),
 ])
 def test_all_validates_before_sending(service, hub, call):

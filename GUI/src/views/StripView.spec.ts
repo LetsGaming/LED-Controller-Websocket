@@ -150,13 +150,13 @@ describe('StripView', () => {
     await press(wrapper, 'Blink')
     expect(api.startEffect).toHaveBeenLastCalledWith('a', 'blink', {})
     await slide(wrapper, 'Speed', 12)
-    expect(api.startEffect).toHaveBeenLastCalledWith('a', 'blink', { blinking_speed: 12 })
+    expect(api.startEffect).toHaveBeenLastCalledWith('a', 'blink', { speed: 12 })
     await press(wrapper, strings.colorNames.green)
     expect(api.startEffect).toHaveBeenLastCalledWith('a', 'blink', { red: 0, green: 255, blue: 0 })
   })
 
   it('shows the values that the strip returns', async () => {
-    api.startEffect.mockResolvedValue(strip('a', 'Desk', { effect: 'blink', params: { blinking_speed: 9 } }))
+    api.startEffect.mockResolvedValue(strip('a', 'Desk', { effect: 'blink', params: { speed: 9 } }))
     const wrapper = await open()
     await press(wrapper, strings.effects)
     await press(wrapper, 'Blink')

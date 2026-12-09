@@ -45,7 +45,7 @@ def test_bad_file_is_discarded(content, make_controller, state_path):
 
 
 @pytest.mark.parametrize("effect,args", [
-    ("blink", {"blinking_speed": "x"}),
+    ("blink", {"speed": "x"}),
     ("blink", {"extra": 1}),
     ("nope", {}),
 ])
@@ -61,7 +61,7 @@ def test_failed_effect_is_not_saved(controller):
     controller.set_power(True)
     controller.start_effect("custom_color", {"red": 1, "green": 2, "blue": 3})
     with pytest.raises(CatalogueError):
-        controller.start_effect("blink", {"blinking_speed": "x"})
+        controller.start_effect("blink", {"speed": "x"})
     assert load(controller.state_path)["effect"] == "custom_color"
     assert pixels(controller)[0] == Color(1, 2, 3)
 
@@ -69,23 +69,23 @@ def test_failed_effect_is_not_saved(controller):
 def test_start_effect_saves_complete_arguments(controller):
     controller.set_power(True)
     controller.start_effect("blink", None)
-    assert load(controller.state_path)["args"] == {"red": 255, "green": 147, "blue": 41, "blinking_speed": 2}
+    assert load(controller.state_path)["args"] == {"red": 255, "green": 147, "blue": 41, "speed": 50}
 
 
 def test_effect_arguments_are_remembered(controller, make_controller):
-    controller.start_effect("blink", {"red": 1, "blinking_speed": 5})
+    controller.start_effect("blink", {"red": 1, "speed": 5})
     controller.start_effect("white", None)
     controller.start_effect("blink", {"green": 2})
-    assert controller.snapshot()["args"] == {"red": 1, "green": 2, "blue": 41, "blinking_speed": 5}
+    assert controller.snapshot()["args"] == {"red": 1, "green": 2, "blue": 41, "speed": 5}
     controller.start_effect("white", None)
     restarted = make_controller()
     restarted.start_effect("blink", None)
-    assert restarted.snapshot()["args"]["blinking_speed"] == 5
+    assert restarted.snapshot()["args"]["speed"] == 5
 
 
 def test_invalid_remembered_arguments_are_dropped(make_controller, state_path):
     write(state_path, {"version": 2, "on": False, "brightness": 90, "effect": None, "args": {},
-                       "last_event_at": None, "memory": {"blink": {"blinking_speed": 999}}})
+                       "last_event_at": None, "memory": {"blink": {"speed": 999}}})
     controller = make_controller()
     controller.start_effect("blink", None)
     assert controller.snapshot()["args"] == validate_args("blink", None)
@@ -93,14 +93,14 @@ def test_invalid_remembered_arguments_are_dropped(make_controller, state_path):
 
 def test_one_invalid_remembered_value_keeps_the_others(make_controller, state_path):
     write(state_path, {"version": 2, "on": False, "brightness": 90, "effect": None, "args": {},
-                       "last_event_at": None, "memory": {"blink": {"red": 1, "blinking_speed": 999, "extra": 2}}})
+                       "last_event_at": None, "memory": {"blink": {"red": 1, "speed": 999, "extra": 2}}})
     controller = make_controller()
     controller.start_effect("blink", None)
     assert controller.snapshot()["args"] == validate_args("blink", {"red": 1})
 
 
 def test_saved_arguments_without_memory_are_remembered(make_controller, state_path):
-    args = {"red": 1, "green": 2, "blue": 3, "blinking_speed": 7}
+    args = {"red": 1, "green": 2, "blue": 3, "speed": 7}
     write(state_path, {"version": 2, "on": False, "brightness": 90, "effect": "blink", "args": args,
                        "last_event_at": None})
     controller = make_controller()
@@ -329,7 +329,7 @@ def test_restored_off_strip_holds_the_effect(make_controller):
     ("start", "custom_color", {"red": 1, "green": 2, "blue": 3}),
     ("standard", "rainbow_cycle", None),
     ("custom", "color_wipe", {"red": 1, "green": 2, "blue": 3}),
-    ("special", "blink", {"red": 1, "green": 2, "blue": 3, "blinking_speed": 2}),
+    ("special", "blink", {"red": 1, "green": 2, "blue": 3, "speed": 2}),
 ])
 def test_legacy_file_is_restored(legacy_type, name, args, make_controller, state_path):
     legacy = {"type": legacy_type, "animation_name": name, "brightness": 90}
@@ -338,7 +338,7 @@ def test_legacy_file_is_restored(legacy_type, name, args, make_controller, state
     write(state_path, legacy)
     controller = make_controller()
     state = controller.snapshot()
-    assert (state["on"], state["effect"], state["args"], state["brightness"]) == (True, name, args or {}, 90)
+    assert (state["on"], state["effect"], state["args"], state["brightness"]) == (True, name, validate_args(name, args), 90)
     assert controller.animation_thread is not None
     assert load(state_path) == state
 
@@ -429,7 +429,7 @@ def test_concurrent_power_and_effect_leave_one_thread(controller):
 
 
 def test_stop_before_the_thread_runs_is_not_lost(strip):
-    animation = EFFECT_CLASSES["rainbow_cycle"](strip)
+    animation = EFFECT_CLASSES["rainbow_cycle"](strip, speed=50)
     animation.stopAnimation = True
     thread = threading.Thread(target=animation.start, daemon=True)
     thread.start()
@@ -441,7 +441,7 @@ def test_yoyo_theater_stops_quickly_on_a_short_strip(strip_config, make_controll
     strip_config["LED_COUNT"] = 8
     controller = make_controller()
     controller.set_power(True)
-    controller.start_effect("yoyo_theater", {"yoyo_speed": 5000})
+    controller.start_effect("yoyo_theater", {"speed": 1})
     time.sleep(0.2)
     thread = controller.animation_thread
     started = time.monotonic()

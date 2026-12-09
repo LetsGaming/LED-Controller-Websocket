@@ -161,7 +161,7 @@ describe('AllStripsView', () => {
     await press(wrapper, 'Blink')
     expect(api.allEffect).toHaveBeenLastCalledWith('blink', {})
     await slideSpeed(wrapper, 12)
-    expect(api.allEffect).toHaveBeenLastCalledWith('blink', { blinking_speed: 12 })
+    expect(api.allEffect).toHaveBeenLastCalledWith('blink', { speed: 12 })
     await press(wrapper, strings.colorNames.green)
     expect(api.allEffect).toHaveBeenLastCalledWith('blink', { red: 0, green: 255, blue: 0 })
     expect(speed(wrapper).element.value).toBe('12')

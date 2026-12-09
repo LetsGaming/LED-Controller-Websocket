@@ -204,7 +204,7 @@ def test_post_with_json_array_is_400(client, hub, path, body):
     ("/led/strips/a/effect", {"effect": "blink", "params": []}),
     ("/led/all/set_online_state", {"on": True}),
     ("/led/all/set_brightness", {"brightness": "1"}),
-    ("/led/all/blink", {"blinking_speed": 0}),
+    ("/led/all/blink", {"speed": 0}),
 ])
 def test_invalid_args_are_400_and_nothing_is_sent(client, hub, path, body):
     assert_error(client.post(path, json=body), 400, "invalid_args")
