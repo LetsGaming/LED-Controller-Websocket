@@ -379,3 +379,38 @@ def test_forget_fails_after_stop(setup):
         setup.bridge.forget("gone")
 
     assert setup.client.published == []
+
+
+def test_disconnect_after_forget_publishes_nothing(setup):
+    gone = setup.hub.connected.pop("a")
+    setup.bridge.forget("a")
+    setup.client.published.clear()
+
+    setup.hub.emit("disconnected", gone)
+
+    assert setup.client.published == []
+
+
+def test_connect_after_forget_publishes_normally_and_later_disconnect_goes_offline(setup):
+    gone = setup.hub.connected.pop("a")
+    setup.bridge.forget("a")
+    setup.client.published.clear()
+
+    setup.hub.connected["a"] = gone
+    setup.hub.emit("connected", gone)
+    assert ("ledctl/a/availability", "online", True) in setup.client.published
+
+    setup.hub.connected.pop("a")
+    setup.client.published.clear()
+    setup.hub.emit("disconnected", gone)
+    assert setup.client.published == [("ledctl/a/availability", "offline", True)]
+
+
+def test_forget_record_is_bounded(setup, monkeypatch):
+    monkeypatch.setattr("service.mqtt_bridge.MAX_FORGOTTEN", 2)
+    for name in ("x", "y", "z"):
+        setup.bridge.forget(name)
+
+    setup.client.published.clear()
+    setup.hub.emit("disconnected", strip("x"))
+    assert setup.client.published == [("ledctl/x/availability", "offline", True)]
