@@ -11,7 +11,7 @@ from werkzeug.exceptions import HTTPException
 
 from api.catalogue import CatalogueError
 from api.led import create_led_blueprint
-from service.mqtt_bridge import MqttBridge, MqttSettings
+from service.mqtt_bridge import BridgeDisabled, MqttBridge, MqttSettings, StripConnected
 from service.strip_service import ERROR_CODES, StripService, error_message
 from utils.logger import LOGGER
 from utils.utils import ROOT_DIR, load_config
@@ -42,6 +42,14 @@ def _strip_failure(error: Exception):
     return _error(STRIP_STATUS[code], code, error_message(error))
 
 
+def _strip_connected(error: StripConnected):
+    return _error(409, "strip_connected", "The strip is connected and would publish itself again")
+
+
+def _bridge_disabled(error: BridgeDisabled):
+    return _error(503, "mqtt_disabled", "MQTT is not running")
+
+
 def _http_failure(error: HTTPException):
     body, status = _error(error.code, HTTP_CODES.get(error.code, "invalid_body"), error.description)
     # The exception's own headers carry Allow for a 405.
@@ -70,15 +78,22 @@ def _add_web_routes(app: Flask, web_dir: str) -> None:
                 app.add_url_rule("/", endpoint="web:", view_func=view)
 
 
-def create_app(service: StripService, allowed_origins: list[str], web_dir: str | None = None) -> Flask:
+def create_app(
+    service: StripService,
+    allowed_origins: list[str],
+    web_dir: str | None = None,
+    bridge: MqttBridge | None = None,
+) -> Flask:
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = MAX_BODY_BYTES
     CORS(app, origins=allowed_origins)
-    app.register_blueprint(create_led_blueprint(service))
+    app.register_blueprint(create_led_blueprint(service, bridge))
     app.add_url_rule("/favicon.ico", view_func=_favicon)
     app.register_error_handler(CatalogueError, _invalid_args)
     for error_type in ERROR_CODES:
         app.register_error_handler(error_type, _strip_failure)
+    app.register_error_handler(StripConnected, _strip_connected)
+    app.register_error_handler(BridgeDisabled, _bridge_disabled)
     app.register_error_handler(HTTPException, _http_failure)
     app.register_error_handler(Exception, _unexpected)
     if web_dir and os.path.isdir(web_dir):
@@ -203,8 +218,8 @@ def main() -> None:
     bridge = None
     try:
         service = StripService(hub)
-        app = create_app(service, _allowed_origins(api), os.path.join(ROOT_DIR, "web"))
         bridge = _start_bridge(config, hub, service)
+        app = create_app(service, _allowed_origins(api), os.path.join(ROOT_DIR, "web"), bridge)
         app.run(host="0.0.0.0", port=_port(api, DEFAULT_API_PORT))
     finally:
         if bridge is not None:

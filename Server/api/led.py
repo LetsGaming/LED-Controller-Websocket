@@ -1,6 +1,7 @@
 from flask import Blueprint, request
 from werkzeug.exceptions import BadRequest
 
+from service.mqtt_bridge import BridgeDisabled, MqttBridge
 from service.strip_service import StripService
 
 
@@ -17,7 +18,7 @@ def _body() -> dict:
     return body
 
 
-def create_led_blueprint(service: StripService) -> Blueprint:
+def create_led_blueprint(service: StripService, bridge: MqttBridge | None = None) -> Blueprint:
     led = Blueprint("led", __name__, url_prefix="/led")
 
     @led.get("/strips")
@@ -42,6 +43,13 @@ def create_led_blueprint(service: StripService) -> Blueprint:
         return {"data": service.start_effect(
             strip_id, body.get("effect"), body.get("params"), body.get("brightness")
         )}
+
+    @led.delete("/strips/<strip_id>/home-assistant")
+    def forget(strip_id: str):
+        if bridge is None:
+            raise BridgeDisabled
+        bridge.forget(strip_id)
+        return {"data": {"removed": True}}
 
     @led.get("/effects")
     def effects():

@@ -88,7 +88,26 @@ A strip shows `unavailable` if it is not connected to the server, or if the serv
 
 ## Remove a strip
 
-To remove a retired strip, delete its device in HA. The server publishes only connected strips.
+The server publishes only connected strips, and the broker keeps what it published. A retired strip stays in HA until you clear it. Disconnect the strip first. The server refuses to clear a connected strip, because it would publish itself again. This is untested with a real HA.
+
+With the API (`<id>` is the ID of the strip, as in `GET /led/strips`):
+
+```bash
+curl -X DELETE http://localhost:5000/led/strips/<id>/home-assistant
+```
+
+By hand:
+
+1. Delete the device in HA.
+2. Clear the retained topics on the broker. Replace `<id>` with the ID of the strip. If the ID has characters other than letters, digits, `-` and `_`, the topic has a changed ID, so read the exact name in an MQTT client.
+
+   ```bash
+   mosquitto_pub -h <broker> -u <user> -P <password> -r -n -t homeassistant/device/ledctl_<id>/config
+   mosquitto_pub -h <broker> -u <user> -P <password> -r -n -t ledctl/<id>/availability
+   mosquitto_pub -h <broker> -u <user> -P <password> -r -n -t ledctl/<id>/state
+   ```
+
+   `ledctl` and `homeassistant` are your `base_topic` and `discovery_prefix`.
 
 ## Two servers on one broker
 

@@ -20,6 +20,14 @@ MAX_PENDING_COMMANDS = 5
 MAX_LOGGED_ERROR = 200
 
 
+class StripConnected(Exception):
+    pass
+
+
+class BridgeDisabled(Exception):
+    pass
+
+
 @dataclass(frozen=True)
 class MqttSettings:
     host: str
@@ -77,6 +85,23 @@ class MqttBridge:
         self._client.disconnect()
         self._client.loop_stop()
 
+    def forget(self, strip_id: str) -> None:
+        # Under the lock, so that a connecting strip cannot be published and then cleared.
+        with self._lock:
+            if self._stopped:
+                raise BridgeDisabled
+            if self._hub.get(strip_id) is not None:
+                raise StripConnected(strip_id)
+            for topic in (
+                self._discovery_topic(strip_id),
+                self._topic(strip_id, "availability"),
+                self._topic(strip_id, "state"),
+            ):
+                self._client.publish(topic, b"", qos=1, retain=True)
+
+    def _discovery_topic(self, strip_id: str) -> str:
+        return f"{self._settings.discovery_prefix}/device/ledctl_{topic_id(strip_id)}/config"
+
     def _publish(self, topic: str, payload: str) -> None:
         if not self._stopped:
             self._client.publish(topic, payload, retain=True)
@@ -89,9 +114,7 @@ class MqttBridge:
 
     def _publish_strip(self, strip: dict) -> None:
         config = discovery_payload(strip, self._settings.base_topic, self._version)
-        self._publish(
-            f"{self._settings.discovery_prefix}/device/ledctl_{topic_id(strip['id'])}/config", json.dumps(config)
-        )
+        self._publish(self._discovery_topic(strip["id"]), json.dumps(config))
         self._publish(self._topic(strip["id"], "availability"), ONLINE)
         self._publish_state(strip)
 
