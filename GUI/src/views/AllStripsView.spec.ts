@@ -28,7 +28,6 @@ const alerts = (wrapper: View) => wrapper.findAll('[role="alert"]').map((item) =
 describe('AllStripsView', () => {
   beforeEach(() => {
     vi.resetModules()
-    localStorage.clear()
     Object.assign(api, apiMock())
     api.listEffects.mockResolvedValue(effects)
     api.allPower.mockResolvedValue(ok)
@@ -105,6 +104,15 @@ describe('AllStripsView', () => {
     return { promise, resolve }
   }
 
+  it('shows effect failures at the end of the panel', async () => {
+    api.allEffect.mockResolvedValue(mixed.slice(1))
+    const wrapper = await open()
+    await press(wrapper, strings.effects)
+    await press(wrapper, 'Blink')
+    expect(wrapper.findAll('.panel > .messages:last-child [role="alert"]')).toHaveLength(2)
+    expect(alerts(wrapper)).toHaveLength(2)
+  })
+
   it('keeps the failures of one command when another one follows', async () => {
     api.allPower.mockResolvedValue(mixed)
     const wrapper = await open()
@@ -137,6 +145,35 @@ describe('AllStripsView', () => {
     first.resolve(ok)
     await flushPromises()
     expect(button(wrapper, strings.colorNames.blue).attributes('aria-pressed')).toBe('true')
+  })
+
+  const speed = (wrapper: View) => wrapper.findAll<HTMLInputElement>('input[type="range"]')[1]
+  const slideSpeed = async (wrapper: View, value: number) => {
+    speed(wrapper).element.value = String(value)
+    await speed(wrapper).trigger('input')
+    await speed(wrapper).trigger('change')
+    await flushPromises()
+  }
+
+  it('starts an effect without values and keeps each change on screen', async () => {
+    const wrapper = await open()
+    await press(wrapper, strings.effects)
+    await press(wrapper, 'Blink')
+    expect(api.allEffect).toHaveBeenLastCalledWith('blink', {})
+    await slideSpeed(wrapper, 12)
+    expect(api.allEffect).toHaveBeenLastCalledWith('blink', { blinking_speed: 12 })
+    await press(wrapper, strings.colorNames.green)
+    expect(api.allEffect).toHaveBeenLastCalledWith('blink', { red: 0, green: 255, blue: 0 })
+    expect(speed(wrapper).element.value).toBe('12')
+    expect(button(wrapper, strings.colorNames.green).attributes('aria-pressed')).toBe('true')
+  })
+
+  it('takes no color from custom_color without one', async () => {
+    const wrapper = await open()
+    // The effect list does not offer custom_color, so the panel callback is called directly.
+    await wrapper.findComponent({ name: 'LightPanel' }).props('run')('custom_color', {})
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'Swatches' }).props('rgb')).toBeNull()
   })
 
   it('places the unused brightness in the middle, without a figure', async () => {

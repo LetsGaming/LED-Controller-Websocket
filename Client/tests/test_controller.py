@@ -72,6 +72,56 @@ def test_start_effect_saves_complete_arguments(controller):
     assert load(controller.state_path)["args"] == {"red": 255, "green": 147, "blue": 41, "blinking_speed": 2}
 
 
+def test_effect_arguments_are_remembered(controller, make_controller):
+    controller.start_effect("blink", {"red": 1, "blinking_speed": 5})
+    controller.start_effect("white", None)
+    controller.start_effect("blink", {"green": 2})
+    assert controller.snapshot()["args"] == {"red": 1, "green": 2, "blue": 41, "blinking_speed": 5}
+    controller.start_effect("white", None)
+    restarted = make_controller()
+    restarted.start_effect("blink", None)
+    assert restarted.snapshot()["args"]["blinking_speed"] == 5
+
+
+def test_invalid_remembered_arguments_are_dropped(make_controller, state_path):
+    write(state_path, {"version": 2, "on": False, "brightness": 90, "effect": None, "args": {},
+                       "last_event_at": None, "memory": {"blink": {"blinking_speed": 999}}})
+    controller = make_controller()
+    controller.start_effect("blink", None)
+    assert controller.snapshot()["args"] == validate_args("blink", None)
+
+
+def test_one_invalid_remembered_value_keeps_the_others(make_controller, state_path):
+    write(state_path, {"version": 2, "on": False, "brightness": 90, "effect": None, "args": {},
+                       "last_event_at": None, "memory": {"blink": {"red": 1, "blinking_speed": 999, "extra": 2}}})
+    controller = make_controller()
+    controller.start_effect("blink", None)
+    assert controller.snapshot()["args"] == validate_args("blink", {"red": 1})
+
+
+def test_saved_arguments_without_memory_are_remembered(make_controller, state_path):
+    args = {"red": 1, "green": 2, "blue": 3, "blinking_speed": 7}
+    write(state_path, {"version": 2, "on": False, "brightness": 90, "effect": "blink", "args": args,
+                       "last_event_at": None})
+    controller = make_controller()
+    controller.start_effect("white", None)
+    controller.start_effect("blink", None)
+    assert controller.snapshot()["args"] == args
+
+
+def test_effect_with_brightness(controller):
+    controller.start_effect("custom_color", {"red": 1}, 40)
+    assert (controller.get_online_state(), controller.get_brightness()) == (True, 40)
+
+
+@pytest.mark.parametrize("value", [-1, 256, "1", True])
+def test_effect_with_bad_brightness_changes_nothing(controller, value):
+    controller.start_effect("white", None, 50)
+    with pytest.raises(CatalogueError):
+        controller.start_effect("blink", None, value)
+    assert (controller.snapshot()["effect"], controller.get_brightness()) == ("white", 50)
+
+
 def test_snapshot_is_a_copy(controller):
     controller.set_power(True)
     controller.start_effect("custom_rainbow_cycle", None)
@@ -121,6 +171,7 @@ def test_power_on_a_lit_strip_without_effect_shows_default_colour(make_controlle
     lambda controller: controller.set_power(True),
     lambda controller: controller.set_brightness(10),
     lambda controller: controller.start_effect("white", None),
+    lambda controller: controller.start_effect("white", None, 10),
 ])
 def test_failed_turn_on_leaves_the_strip_off(controller, monkeypatch, command):
     def fail(thread):

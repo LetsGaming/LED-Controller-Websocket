@@ -77,11 +77,20 @@ def test_brightness_range(service, hub, value):
     assert hub.sent == []
 
 
-def test_effect_sends_full_params(service, hub):
+def test_effect_sends_only_given_params(service, hub):
     service.start_effect("a", "blink", {"red": 1})
+    service.start_effect("a", "blink", None, 0)
+    assert hub.sent == [
+        ("a", "start_effect", {"effect": "blink", "params": {"red": 1}}),
+        ("a", "start_effect", {"effect": "blink", "params": {}, "brightness": 0}),
+    ]
 
-    params = {"red": 1, "green": 147, "blue": 41, "blinking_speed": 2}
-    assert hub.sent == [("a", "start_effect", {"effect": "blink", "params": params})]
+
+@pytest.mark.parametrize("value", [256, -1, True, "1"])
+def test_effect_brightness_range(service, hub, value):
+    with pytest.raises(CatalogueError):
+        service.start_effect("a", "blink", None, value)
+    assert hub.sent == []
 
 
 def test_effects_describes_the_catalogue(service):

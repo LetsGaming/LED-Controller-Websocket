@@ -374,7 +374,8 @@ echo "the service user is created before the service stops"
 mkdir "$work/userstubs"
 cat >"$work/userstubs/id" <<'FAKE'
 #!/usr/bin/env bash
-exit 1
+[[ -n ${FAKE_USER_GROUPS:-} ]] || exit 1
+echo "$FAKE_USER_GROUPS"
 FAKE
 cat >"$work/userstubs/getent" <<'FAKE'
 #!/usr/bin/env bash
@@ -385,7 +386,11 @@ cat >"$work/userstubs/useradd" <<'FAKE'
 echo "useradd $*" >>"$FAKE_STATE/calls"
 [[ -z ${FAKE_USERADD_FAIL:-} ]]
 FAKE
-printf '#!/usr/bin/env bash\n' >"$work/userstubs/chown"
+cat >"$work/userstubs/chown" <<'FAKE'
+#!/usr/bin/env bash
+echo "chown $*" >>"$FAKE_STATE/calls"
+[[ -z ${FAKE_CHOWN_FAIL:-} ]]
+FAKE
 chmod +x "$work/userstubs/"*
 fresh
 installer server || fail "install"
@@ -400,6 +405,95 @@ FAKE_GROUP=1 LED_SKIP_USER=0 PATH=$work/userstubs:$PATH update || fail "update w
 grep -q "^useradd .*--gid led .*led$" "$FAKE_STATE/calls" || fail "existing group not used"
 [[ $(grep -n -m1 "^useradd" "$FAKE_STATE/calls" | cut -d: -f1) -lt \
   $(grep -n -m1 "^stop" "$FAKE_STATE/calls" | cut -d: -f1) ]] || fail "useradd after the stop"
+grep -qx "chown root:led $server/config.json" "$FAKE_STATE/calls" || fail "config.json not owned by root:led"
+
+# Git Bash on NTFS ignores chmod.
+touch "$work/probe"
+chmod 640 "$work/probe"
+modes_work=0
+[[ $(stat -c %a "$work/probe") != 640 ]] || modes_work=1
+
+assert_mode() {
+  ((!modes_work)) || [[ $(stat -c %a "$server/config.json") == "$1" ]] || fail "$2"
+}
+
+echo "the server config is closed to other users"
+((modes_work)) || echo "  (no file modes here: mode checks skipped)"
+fresh
+installer server --no-service || fail "install without services"
+assert_mode 644 "--no-service changed the mode of config.json"
+installer server || fail "install"
+assert_mode 640 "config.json of a current version is not 640"
+echo mine >"$server/config.json"
+chmod 644 "$server/config.json"
+update --version v2.0.0 || fail "update"
+assert_mode 640 "config.json is not 640 after an update"
+[[ $(cat "$server/config.json") == mine ]] || fail "config.json changed"
+chmod 644 "$server/config.json"
+update --version v1.0.0 --no-service || fail "update without services"
+assert_mode 644 "--no-service changed the mode of config.json"
+fresh
+installer server || fail "first install with services"
+assert_mode 640 "new config.json is not 640"
+
+# Runs the installer with a service user that is in the given groups.
+as_user() {
+  local groups=$1
+  shift
+  FAKE_USER_GROUPS=$groups FAKE_GROUP=1 LED_SKIP_USER=0 PATH=$work/userstubs:$PATH "$@"
+}
+
+assert_refused() {
+  : >"$FAKE_STATE/calls"
+  if "${@:2}"; then fail "$1 was accepted"; fi
+  assert_version "$server" v2.0.0
+  ! grep -q "^stop " "$FAKE_STATE/calls" || fail "$1: service stopped"
+}
+
+echo "--recover protects the config and never fails"
+fresh
+installer server || fail "install"
+chmod 644 "$server/config.json"
+: >"$FAKE_STATE/calls"
+update --recover --no-service || fail "recover without services"
+assert_mode 644 "--recover --no-service changed the mode"
+as_user "" update --recover || fail "recover without a service user"
+assert_mode 644 "--recover without a service user changed the mode"
+as_user users update --recover || fail "recover with a user outside the group"
+assert_mode 644 "--recover closed the config to the service user"
+! grep -q "^chown " "$FAKE_STATE/calls" || fail "owner changed without a usable service user"
+FAKE_CHOWN_FAIL=1 as_user led update --recover || fail "a failed chown stops the service start"
+grep -q "warning:" "$work/log" || fail "no warning for a failed chown"
+assert_mode 644 "mode changed after a failed chown"
+: >"$FAKE_STATE/calls"
+as_user "users led" update --recover || fail "recover"
+grep -qx "chown root:led $server/config.json" "$FAKE_STATE/calls" || fail "--recover does not set the owner"
+assert_mode 640 "--recover does not set the mode"
+chmod 644 "$server/config.json"
+: >"$FAKE_STATE/calls"
+update --recover || fail "recover with LED_SKIP_USER"
+! grep -q "^chown " "$FAKE_STATE/calls" || fail "LED_SKIP_USER ignored"
+assert_mode 640 "--recover with LED_SKIP_USER does not set the mode"
+
+echo "a config or user that cannot work stops the run before it changes anything"
+fresh
+installer server || fail "install"
+update --version v2.0.0 || fail "update"
+echo active >"$FAKE_STATE/server"
+assert_refused "an update with a user outside the group" as_user users update --version v1.0.0
+grep -q "not in group led" "$work/log" || fail "wrong error for a user outside the group"
+assert_refused "a rollback with a user outside the group" as_user users update --rollback
+mv "$server/config.json" "$work/elsewhere.json"
+ln -s "$work/elsewhere.json" "$server/config.json" 2>/dev/null || true
+if [[ -L $server/config.json ]]; then
+  assert_refused "an update with a symlinked config.json" update --version v1.0.0
+  grep -q "config.json is a symlink" "$work/log" || fail "wrong error for a symlinked config.json"
+  assert_refused "a rollback with a symlinked config.json" update --rollback
+  update --recover || fail "a symlinked config.json stops the service start"
+  grep -q "warning:.*symlink" "$work/log" || fail "no warning for a symlinked config.json"
+else
+  echo "  (no symlinks here: symlink check skipped)"
+fi
 
 echo "--rollback restores only what the last update changed"
 fresh

@@ -39,7 +39,9 @@ def create_led_blueprint(service: StripService) -> Blueprint:
     @led.post("/strips/<strip_id>/effect")
     def effect(strip_id: str):
         body = _body()
-        return {"data": service.start_effect(strip_id, body.get("effect"), body.get("params"))}
+        return {"data": service.start_effect(
+            strip_id, body.get("effect"), body.get("params"), body.get("brightness")
+        )}
 
     @led.get("/effects")
     def effects():

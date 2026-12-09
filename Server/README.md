@@ -33,8 +33,18 @@ The installer creates `config.json` from `config_structure.json`. In a clone, co
 | `api.port` | `5000` | HTTP API port, all interfaces |
 | `api.allowed_origins` | `[]` | browser origins that may call the API, for example `http://localhost:5173`. An entry with regular expression characters is read as a pattern |
 | `websocket.port` | `8888` | strip hub port, all interfaces |
+| `mqtt.host` | `""` | address of the MQTT broker for [Home Assistant](../docs/home-assistant.md). Empty turns MQTT off |
+| `mqtt.port` | `1883` | broker port, no TLS |
+| `mqtt.username` | `""` | broker login. Empty connects without a login |
+| `mqtt.password` | `""` | broker password |
+| `mqtt.base_topic` | `ledctl` | first part of the strip topics. Different for each server on one broker |
+| `mqtt.discovery_prefix` | `homeassistant` | discovery prefix of Home Assistant |
 
 Without `config.json`, or with an invalid value, the server logs a warning and uses the default. With the default `allowed_origins`, a browser GUI on another origin cannot call the API. The GUI that the server serves needs no entry.
+
+A topic value must not be empty, contain `+` or `#`, or start or end with `/`.
+
+A release install with services keeps `config.json` as `root:led` with mode `640`, because it can contain the broker password.
 
 ## API
 

@@ -89,7 +89,9 @@ def test_get_strip(client):
     ("brightness", {"brightness": 0}, "set_brightness", {"brightness": 0}),
     ("effect", {"effect": "white"}, "start_effect", {"effect": "white", "params": {}}),
     ("effect", {"effect": "blink", "params": {"red": 1}}, "start_effect",
-     {"effect": "blink", "params": {"red": 1, "green": 147, "blue": 41, "blinking_speed": 2}}),
+     {"effect": "blink", "params": {"red": 1}}),
+    ("effect", {"effect": "blink", "brightness": 5}, "start_effect",
+     {"effect": "blink", "params": {}, "brightness": 5}),
 ])
 def test_strip_commands(client, hub, path, body, command, args):
     response = client.post(f"/led/strips/a/{path}", json=body)
@@ -109,6 +111,7 @@ def test_effects(client):
     ("set_online_state", {"online": False}, "set_power", {"on": False}),
     ("set_brightness", {"brightness": 7}, "set_brightness", {"brightness": 7}),
     ("white", {}, "start_effect", {"effect": "white", "params": {}}),
+    ("blink", {"red": 1}, "start_effect", {"effect": "blink", "params": {"red": 1}}),
 ])
 def test_all_commands(client, hub, path, body, command, args):
     assert_all_ok(client.post(f"/led/all/{path}", json=body))
@@ -431,3 +434,62 @@ def test_main_serves_web_next_to_the_server_if_present(monkeypatch, tmp_path, bu
 
     with apps[0].test_client().get("/") as response:
         assert response.status_code == status
+
+
+@pytest.mark.parametrize("config", [
+    {}, {"mqtt": {}}, {"mqtt": []}, {"mqtt": {"host": ""}}, {"mqtt": {"host": 5}},
+])
+def test_mqtt_is_off_without_a_host(config):
+    assert server_app._mqtt_settings(config) is None
+
+
+def test_mqtt_settings_and_hidden_password():
+    settings = server_app._mqtt_settings({"mqtt": {
+        "host": "broker", "port": "x", "username": "u", "password": "hunter2", "base_topic": "home/leds",
+    }})
+
+    assert (settings.host, settings.port, settings.username) == ("broker", 1883, "u")
+    assert (settings.base_topic, settings.discovery_prefix) == ("home/leds", "homeassistant")
+    assert settings.password == "hunter2" and "hunter2" not in repr(settings)
+
+
+@pytest.mark.parametrize("key", ["base_topic", "discovery_prefix"])
+@pytest.mark.parametrize("topic", [1, "", "a+", "#", "/a", "a/"])
+def test_mqtt_bad_topic_falls_back(caplog, key, topic):
+    settings = server_app._mqtt_settings({"mqtt": {"host": "broker", key: topic}})
+
+    assert getattr(settings, key) == {"base_topic": "ledctl", "discovery_prefix": "homeassistant"}[key]
+    assert any(r.levelno == logging.WARNING and key in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_main_runs_the_bridge_inside_the_hub(monkeypatch, tmp_path, caplog, fails):
+    recorder = Recorder(monkeypatch, tmp_path, b'{"mqtt": {"host": "127.0.0.1"}}')
+    (tmp_path / "VERSION").write_text("v9\n")
+    monkeypatch.setattr(server_app, "ROOT_DIR", str(tmp_path))
+
+    class Bridge:
+        def __init__(self, hub, service, settings, version):
+            self.version = version
+
+        def start(self):
+            recorder.calls.append(("bridge", self.version))
+            if fails:
+                raise ValueError("broken")
+
+        def stop(self):
+            recorder.calls.append(("bridge stop",))
+
+    monkeypatch.setattr(server_app, "MqttBridge", Bridge)
+
+    server_app.main()
+
+    stopped = [] if fails else [("bridge stop",)]
+    assert recorder.calls == [("hub", 8888), ("bridge", "v9"), ("api", 5000), *stopped, ("stop",)]
+    assert any(r.levelno == logging.ERROR for r in caplog.records) == fails
+
+
+@pytest.mark.parametrize("host", ["a..b", "x" * 64])
+def test_mqtt_is_off_for_an_unusable_host(caplog, host):
+    assert server_app._mqtt_settings({"mqtt": {"host": host}}) is None
+    assert any(r.levelno == logging.WARNING and "host" in r.getMessage() for r in caplog.records)

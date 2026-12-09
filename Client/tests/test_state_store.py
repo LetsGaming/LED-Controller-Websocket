@@ -13,6 +13,7 @@ STATE = {
     "effect": "blink",
     "args": {"red": 1},
     "last_event_at": None,
+    "memory": {},
 }
 
 
@@ -62,11 +63,21 @@ def test_non_utf8_file_is_removed(path):
     assert not os.path.exists(path)
 
 
+def test_state_without_memory_loads_empty_memory(path):
+    write(path, json.dumps({key: value for key, value in STATE.items() if key != "memory"}))
+    assert state_store.load(path)["memory"] == {}
+
+
+def test_bad_memory_is_dropped_and_state_kept(path):
+    write(path, json.dumps(STATE | {"memory": []}))
+    assert state_store.load(path) == STATE
+
+
 def test_legacy_file_is_converted(path):
     write(path, json.dumps({"type": "standard", "animation_name": "rainbow_cycle", "brightness": 90}))
     assert state_store.load(path) == {
         "version": 2, "on": True, "brightness": 90,
-        "effect": "rainbow_cycle", "args": {}, "last_event_at": None,
+        "effect": "rainbow_cycle", "args": {}, "last_event_at": None, "memory": {},
     }
 
 
