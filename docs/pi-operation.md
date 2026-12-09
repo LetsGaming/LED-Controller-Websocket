@@ -2,7 +2,7 @@
 
 How to operate a release install. To install, see the [README](../README.md#install).
 
-Releases exist only after a `v*` tag is published. The client install is not yet verified on a real Raspberry Pi.
+The client has not yet run on a real LED strip. CI installs it without starting it.
 
 ## Files
 
@@ -17,7 +17,9 @@ Releases exist only after a `v*` tag is published. The client install is not yet
 | Unit file | `/etc/systemd/system/led-client.service` | `/etc/systemd/system/led-server.service` |
 | Service user | `root` (the LED driver needs it) | `led` |
 
-The update command is `/usr/local/bin/led-update`. An update keeps `config.json`, `saved_animation.json` and `logs/`.
+The server `config.json` can hold the MQTT password. The installer sets it to owner `root`, group `led`, mode `640`. Keep that mode when you edit the file.
+
+The update command is `/usr/local/bin/led-update`. An update keeps `config.json`, `saved_animation.json` and `logs/`. Each unit runs `led-update --recover` before it starts. This undoes an update that a power cut interrupted.
 
 ## Status and logs
 
@@ -45,7 +47,9 @@ The first command installs the latest release. The second installs the given ver
 
 - The checksum is verified and the new dependencies are installed before the service stops. A failure in this phase changes nothing.
 - A running service is started again. A stopped service stays stopped.
-- If the service does not stay up, the updater restores the previous version.
+- After the start, the service must stay up for 15 seconds. If it does not, the updater restores the previous version and reports an error.
+
+To install a given version on a new machine, use `sudo bash install.sh client --version v2.0.0` (or `server`).
 
 ## Rollback
 
@@ -101,5 +105,5 @@ Old logs stay in the clone.
 
 ## Publishing a release
 
-- Push a tag of the form `vX.Y.Z`. Tags only move forward. A later patch on an older line would become "latest" and downgrade machines.
-- If publishing fails, delete the draft release for the tag and run the job again.
+- Push a tag of the form `vX.Y.Z`. The CI checks run first. A tag with a suffix, such as `v2.2.0-rc.1`, is published as a pre-release. Tags only move forward. A later patch on an older line would become "latest" and downgrade machines.
+- If publishing fails, look at the releases page. Delete a partial release of that tag, then run the failed job again.

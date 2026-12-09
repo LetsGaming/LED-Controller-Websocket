@@ -23,11 +23,13 @@ Use this project on a trusted LAN only. Never forward port 5000 or 8888 to the i
 
 - Python 3.11 or newer on the server and on every Pi, with `python3-venv` and `curl`
 - Linux with systemd on the server and on every Pi
+- Internet access during the install and each update: the installer downloads the release from GitHub and the Python packages with pip
+- Root access (`sudo`). The installer creates `/opt/led-controller`, a systemd unit and, for the server, the user `led`.
 - A Raspberry Pi with a WS281x strip. The pinned `rpi_ws281x` 5.0.0 does not support the Raspberry Pi 5.
 
 ## Install
 
-The install uses the release files. Releases exist only after a `v*` tag is published. If the [releases page](https://github.com/LetsGaming/LED-Controller-Websocket/releases) has no release, use the setup under [Development](#development). The client install is not yet verified on a real Raspberry Pi.
+The install uses the files of the latest [release](https://github.com/LetsGaming/LED-Controller-Websocket/releases). The installer checks their checksums. To run the code from a clone instead, see [Development](#development). The client has not yet run on a real LED strip. CI installs it on a machine without LED hardware and does not start it.
 
 ### Server
 
@@ -43,7 +45,7 @@ sudo nano /opt/led-controller/server/config.json
 sudo systemctl start led-server
 ```
 
-Open `http://<server>:5000` (the port is `api.port`). The server serves the GUI itself. The GUI needs no configuration and no `allowed_origins` entry. Open the API port and the hub port (8888) in the firewall of the server.
+Open `http://<server>:5000` (the port is `api.port`). The server serves the GUI itself. The GUI needs no configuration and no `allowed_origins` entry. Open the API port and the hub port (`websocket.port`, default 8888) in the firewall of the server. The Pis only connect out to the hub and need no open port.
 
 ### Client (on each Raspberry Pi)
 

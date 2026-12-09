@@ -72,6 +72,14 @@ Each client has its own sunset schedule. For a strip that HA controls, set `suns
 
 The effect names start with their group: `Moving`, `Pulsing`, `Rainbow` or `Static`. The web GUI shows other names for the same effects.
 
+| HA effect | Web GUI effect |
+|---|---|
+| `Moving: Color Chase`, `Moving: Color Wipe`, `Moving: Random Bounce`, `Moving: Ripple`, `Moving: Scanner`, `Moving: Theater Chase`, `Moving: Yoyo` | `color_chase`, `color_wipe`, `random_bounce`, `color_ripple`, `scanner_effect`, `theater_chase`, `yoyo_theater` |
+| `Pulsing: Blink`, `Pulsing: Breathing`, `Pulsing: Fade`, `Pulsing: Sparkle`, `Pulsing: Strobe` | `blink`, `breathing_effect`, `fade`, `sparkle`, `strobe` |
+| `Rainbow: Bounce`, `Rainbow: Comet`, `Rainbow: Custom Colors`, `Rainbow: Cycle`, `Rainbow: Theater Chase` | `rainbow_bounce`, `rainbow_comet`, `custom_rainbow_cycle`, `rainbow_cycle`, `theater_chase_rainbow` |
+| `Static: Partial Fill` | `custom_fill` |
+| `off` | `custom_color` and `white`. HA shows `off` for both |
+
 Set effect parameters (speed, tail length, second colour, colour list and so on) in the web GUI. HA has no controls for them.
 
 For one control for all strips, create a light group in HA.
@@ -84,7 +92,9 @@ To remove a retired strip, delete its device in HA. The server publishes only co
 
 ## Two servers on one broker
 
-Give each server a different `base_topic`.
+Give each server a different `base_topic`. With the same `base_topic`, the servers share one availability topic. Each server then marks the strips of the other server as offline when it connects, and when one server stops, the strips of the other show `unavailable`.
+
+Do not connect the same strip to two servers. The discovery topic and the unique ID of a strip do not depend on `base_topic`, so the two servers overwrite each other's entry.
 
 ## Update from an earlier version
 
