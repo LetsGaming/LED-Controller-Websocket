@@ -6,7 +6,7 @@ from utils.utils import *
 class Color_Wipe(Animation):
     """Wipe color across display a pixel at a time."""
     def __init__(self, strip, red, green, blue, speed):
-        self.delay = 0.05 / speed_factor(speed)
+        self.delay = flash_safe(0.05 / speed_factor(speed), 2 * strip.numPixels())
         super().__init__(self._color_wipe)
         self.strip = strip
         self.red = red
@@ -40,7 +40,7 @@ class Color_Wipe(Animation):
 class Theater_Chase(Animation):
     """Movie theater light style chaser animation."""
     def __init__(self, strip, red, green, blue, speed):
-        self.delay = 0.05 / speed_factor(speed)
+        self.delay = 0.05 * slowdown(speed)
         super().__init__(self._theater_chase)
         self.strip = strip
         self.red = red
@@ -89,7 +89,7 @@ class Strobe(Animation):
 
     def __init__(self, strip, red, green, blue, speed):
         super().__init__(self._strobe)
-        self.cycle_seconds = self.CYCLE_SECONDS * 4 ** ((100 - speed) / 99)
+        self.cycle_seconds = self.CYCLE_SECONDS * slowdown(speed)
         self.strip = strip
         self.red = red
         self.green = green
@@ -133,7 +133,7 @@ class Color_Chase(Animation):
         self.green = green
         self.blue = blue
 
-        self.delay = 0.05 / speed_factor(speed)
+        self.delay = flash_safe(0.05 / speed_factor(speed), strip.numPixels())
 
     def _color_chase(self):
         try:

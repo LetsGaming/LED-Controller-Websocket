@@ -349,3 +349,42 @@ def test_custom_wheel_has_no_seam(count):
     # One position is count / 256 of a whole transition between two colours.
     assert largest <= 255 * count // 256 + 2
     assert channels(wheel[0]) == tuple(colors[0])
+
+
+@pytest.mark.parametrize("name", ["theater_chase", "theater_chase_rainbow"])
+def test_theater_chase_is_never_faster_than_its_normal_pace(name, strip, monkeypatch):
+    assert max(sleeps_of(monkeypatch, name, strip, 100)) == pytest.approx(0.05)
+
+
+def most_flashes_per_second(monkeypatch, name, count):
+    from rpi_ws281x import Adafruit_NeoPixel
+
+    strip = Adafruit_NeoPixel(count, 18, 800000, 10, False, 200, 0)
+    animation = build(name, strip, validate_args(name, {"speed": 100}))
+    clock, lit = [0.0], [False] * count
+    onsets = [[] for _ in range(count)]
+
+    def sleep(seconds):
+        clock[0] += seconds
+        if clock[0] > 5:
+            animation.stopAnimation = True
+
+    def show():
+        for i in range(count):
+            now = bool(strip.getPixelColor(i))
+            if now and not lit[i]:
+                onsets[i].append(clock[0])
+            lit[i] = now
+
+    monkeypatch.setattr(strip, "show", show)
+    monkeypatch.setattr(time, "sleep", sleep)
+    animation.start()
+    return max(sum(start <= t < start + 0.999 for t in times) for times in onsets for start in times)
+
+
+@pytest.mark.parametrize("count", [2, 8, 30])
+@pytest.mark.parametrize("name", [
+    "sparkle", "color_ripple", "scanner_effect", "color_wipe", "color_chase", "rainbow_comet", "random_bounce",
+])
+def test_no_pixel_flashes_more_than_three_times_per_second(name, count, monkeypatch):
+    assert most_flashes_per_second(monkeypatch, name, count) <= 3

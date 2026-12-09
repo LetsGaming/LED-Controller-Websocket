@@ -89,6 +89,8 @@ The effect names start with their group: `Moving`, `Pulsing`, `Rainbow` or `Stat
 | `Sparkles` | 1 to 100 | `Pulsing: Sparkle` |
 | `Fill` | 0 to 100 % | `Static: Partial Fill` |
 
+The two `Theater Chase` effects and `Pulsing: Strobe` are fastest at 100, their normal pace. The theater chase effects flash about 7 times per second there.
+
 A slider is unavailable if the running effect does not use it. A change restarts the effect with the new value. If the strip is off, it turns on.
 
 Set the second colour of `Fade`, the steps of `Fade` and the colour list in the web GUI.

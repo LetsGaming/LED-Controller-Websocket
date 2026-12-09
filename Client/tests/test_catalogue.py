@@ -57,12 +57,14 @@ def test_has_all_effects():
 
 
 STILL = {"white", "custom_color", "custom_fill"}
+# Their normal pace is their fastest.
+CAPPED = {"strobe", "theater_chase", "theater_chase_rainbow"}
 
 
 def test_every_moving_effect_has_a_speed():
     for name, effect in EFFECTS.items():
         speed = [(p.min, p.max, p.default, p.label) for p in effect.params if p.name == "speed"]
-        expected = [] if name in STILL else [(1, 100, 100 if name == "strobe" else 50, "Speed")]
+        expected = [] if name in STILL else [(1, 100, 100 if name in CAPPED else 50, "Speed")]
         assert speed == expected, name
 
 

@@ -32,8 +32,8 @@ CHANNEL_MAX = 255
 MIN_COLORS = 2
 MAX_COLORS = 8
 SPEED = Param("speed", 1, 100, 50, "Speed")
-# Strobe already flashes at the limit, so its speed can only slow it down.
-STROBE_SPEED = Param("speed", 1, 100, 100, "Speed")
+# For effects that flash: their normal pace is the fastest, so speed can only slow them down.
+CAPPED_SPEED = Param("speed", 1, 100, 100, "Speed")
 
 EFFECTS: dict[str, Effect] = {
     effect.name: effect
@@ -41,14 +41,14 @@ EFFECTS: dict[str, Effect] = {
         Effect("white", "White", "none"),
         Effect("rainbow_cycle", "Rainbow Cycle", "none", (SPEED,)),
         Effect("rainbow_comet", "Rainbow Comet", "none", (SPEED,)),
-        Effect("theater_chase_rainbow", "Theater Chase Rainbow", "none", (SPEED,)),
+        Effect("theater_chase_rainbow", "Theater Chase Rainbow", "none", (CAPPED_SPEED,)),
         Effect("rainbow_bounce", "Rainbow Bounce", "none", (SPEED,)),
         Effect("random_bounce", "Random Bounce", "none", (SPEED,)),
         Effect("custom_color", "Custom Color", "one"),
         Effect("custom_fill", "Custom Fill", "one", (Param("percentage", 0, 100, 50, "Filled part (%)"),)),
         Effect("color_wipe", "Color Wipe", "one", (SPEED,)),
-        Effect("theater_chase", "Theater Chase", "one", (SPEED,)),
-        Effect("strobe", "Strobe", "one", (STROBE_SPEED,)),
+        Effect("theater_chase", "Theater Chase", "one", (CAPPED_SPEED,)),
+        Effect("strobe", "Strobe", "one", (CAPPED_SPEED,)),
         Effect("color_chase", "Color Chase", "one", (SPEED,)),
         Effect("blink", "Blink", "one", (SPEED,)),
         Effect("sparkle", "Sparkle", "one", (Param("sparkle_count", 1, 100, 20, "Sparkles"), SPEED)),

@@ -31,7 +31,7 @@ class Rainbow_Comet(Animation):
     """Create a comet effect with a rainbow tail that moves along the LED strip."""
     def __init__(self, strip, speed):
         super().__init__(self._rainbow_comet)
-        self.delay = 0.1 / speed_factor(speed)
+        self.delay = flash_safe(0.1 / speed_factor(speed), strip.numPixels())
         self.strip = strip
 
     def _rainbow_comet(self):
@@ -62,7 +62,7 @@ class Theater_Chase_Rainbow(Animation):
     """Rainbow movie theater light style chaser animation."""
     def __init__(self, strip, speed):
         super().__init__(self._theater_chase_rainbow)
-        self.delay = 0.05 / speed_factor(speed)
+        self.delay = 0.05 * slowdown(speed)
         self.strip = strip
 
     def _theater_chase_rainbow(self):
@@ -132,7 +132,8 @@ class Random_Bounce(Animation):
     """Bounce a random color back and forth across the LED strip."""
     def __init__(self, strip, speed):
         super().__init__(self._color_bounce)
-        self.delay = 0.05 / speed_factor(speed)
+        # A pixel near an end lights up twice in a row, so a round trip must take a second.
+        self.delay = flash_safe(0.05 / speed_factor(speed), (2 * strip.numPixels() - 2) // 3)
         self.strip = strip
         self.color = Color(random.randint(0, 255), random.randint(0, 255), random.randint(0, 255))
         self.position = 0

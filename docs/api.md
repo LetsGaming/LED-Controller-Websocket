@@ -99,10 +99,12 @@ Extra parameters:
 
 | Effect | Parameter | Min | Max | Default | Label |
 |---|---|---|---|---|---|
-| all except `white`, `custom_color`, `custom_fill` | `speed` | 1 | 100 | 50 (`strobe`: 100) | Speed |
+| all except `white`, `custom_color`, `custom_fill` | `speed` | 1 | 100 | 50 (`strobe`, `theater_chase`, `theater_chase_rainbow`: 100) | Speed |
 | `custom_fill` | `percentage` | 0 | 100 | 50 | Filled part (%) |
 | `sparkle` | `sparkle_count` | 1 | 100 | 20 | Sparkles |
 | `scanner_effect` | `tail_length` | 1 | 50 | 8 | Tail length |
 | `fade` | `steps` | 2 | 200 | 50 | Steps |
 
-A higher `speed` is faster: 100 is four times as fast as 50, and 1 is a quarter. `blink` and `strobe` never flash more than 3 times per second, so `strobe` is at its fastest at 100.
+A higher `speed` is faster: 100 is four times as fast as 50, and 1 is a quarter. For `strobe`, `theater_chase` and `theater_chase_rainbow`, 100 is the normal pace, and lower values are slower.
+
+For photosensitivity, no pixel lights up more than 3 times per second, so the top speeds of some effects are limited, above all on short strips. The exception is the two theater chase effects: at 100 they light each pixel about 7 times per second.

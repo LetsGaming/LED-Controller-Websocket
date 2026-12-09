@@ -25,6 +25,14 @@ def speed_factor(speed: int) -> float:
     """How much faster than at speed 50: a quarter at 1, four times at 100."""
     return 4 ** ((speed - 50) / 50)
 
+def slowdown(speed: int) -> float:
+    """For capped effects: 1 at speed 100, 4 at speed 1."""
+    return 4 ** ((100 - speed) / 99)
+
+def flash_safe(delay: float, frames_between_flashes: int) -> float:
+    """Photosensitivity limit: no pixel lights up more than 3 times per second."""
+    return max(delay, 1 / (3 * max(frames_between_flashes, 1)))
+
 def clamp_channel(value: float) -> int:
     return max(0, min(255, int(value)))
 

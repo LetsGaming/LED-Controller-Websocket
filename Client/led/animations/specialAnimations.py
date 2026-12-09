@@ -102,7 +102,7 @@ class Sparkle(Animation):
         self.green = green
         self.blue = blue
         self.sparkle_count = int(sparkle_count)
-        self.delay = 0.8 / speed_factor(speed)
+        self.delay = flash_safe(0.8 / speed_factor(speed), 1)
 
     def _sparkle(self):
         try:
@@ -138,7 +138,8 @@ class ScannerEffect(Animation):
         self.red = red
         self.green = green
         self.blue = blue
-        self.delay = 0.02 / speed_factor(speed)
+        # A pixel near an end lights up twice in a row, so a round trip must take a second.
+        self.delay = flash_safe(0.02 / speed_factor(speed), (2 * strip.numPixels() - 2) // 3)
         self.tail_length = int(tail_length)
 
     def _scanner_effect(self):
@@ -291,7 +292,7 @@ class Color_Ripple(Animation):
         self.red = red
         self.green = green
         self.blue = blue
-        self.delay = 1 / 30 / speed_factor(speed)
+        self.delay = flash_safe(1 / 30 / speed_factor(speed), strip.numPixels())
 
     def _color_ripple(self):
         try:
