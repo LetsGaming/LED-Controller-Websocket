@@ -14,6 +14,7 @@ STATE = {
     "args": {"red": 1},
     "last_event_at": None,
     "memory": {},
+    "color": None,
 }
 
 
@@ -78,6 +79,7 @@ def test_legacy_file_is_converted(path):
     assert state_store.load(path) == {
         "version": 2, "on": True, "brightness": 90,
         "effect": "rainbow_cycle", "args": {}, "last_event_at": None, "memory": {},
+        "color": None,
     }
 
 

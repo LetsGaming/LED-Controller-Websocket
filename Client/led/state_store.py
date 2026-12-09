@@ -68,6 +68,8 @@ def _parse(data: object) -> dict:
         raise ValueError("The state has a wrong field")
     memory = data.get("memory")
     state["memory"] = memory if isinstance(memory, dict) else {}
+    color = data.get("color")
+    state["color"] = color if _is_color(color) else None
     return state
 
 
@@ -84,6 +86,11 @@ def _from_legacy(data: dict) -> dict:
         "args": {} if data.get("args") is None else data["args"],
         "last_event_at": None,
     }
+
+
+def _is_color(value: object) -> bool:
+    # A channel has the same range as the brightness.
+    return isinstance(value, list) and len(value) == 3 and all(map(_is_brightness, value))
 
 
 def _is_brightness(value: object) -> bool:

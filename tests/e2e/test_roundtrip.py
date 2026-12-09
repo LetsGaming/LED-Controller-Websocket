@@ -12,7 +12,7 @@ def test_commands_over_http_and_state_survives_a_client_restart(stack):
     state = stack.request("POST", f"{path}/effect", {"effect": "blink", "params": {"red": 1}})["data"]["state"]
     assert (state["on"], state["effect"], state["params"]["red"]) == (True, "blink", 1)
 
-    stack.request("POST", f"{path}/effect", {"effect": "white"})
+    stack.request("POST", f"{path}/effect", {"effect": "rainbow_cycle"})
     state = stack.request("POST", f"{path}/effect", {"effect": "blink"})["data"]["state"]
     assert (state["effect"], state["params"]["red"]) == ("blink", 1)
 

@@ -76,7 +76,8 @@ def test_effect_arguments_are_remembered(controller, make_controller):
     controller.start_effect("blink", {"red": 1, "speed": 5})
     controller.start_effect("white", None)
     controller.start_effect("blink", {"green": 2})
-    assert controller.snapshot()["args"] == {"red": 1, "green": 2, "blue": 41, "speed": 5}
+    # "white" in between picked white.
+    assert controller.snapshot()["args"] == {"red": 255, "green": 2, "blue": 255, "speed": 5}
     controller.start_effect("white", None)
     restarted = make_controller()
     restarted.start_effect("blink", None)
@@ -104,7 +105,7 @@ def test_saved_arguments_without_memory_are_remembered(make_controller, state_pa
     write(state_path, {"version": 2, "on": False, "brightness": 90, "effect": "blink", "args": args,
                        "last_event_at": None})
     controller = make_controller()
-    controller.start_effect("white", None)
+    controller.start_effect("rainbow_cycle", None)
     controller.start_effect("blink", None)
     assert controller.snapshot()["args"] == args
 
@@ -456,3 +457,50 @@ def test_fatal_error_exits_with_code_1(tmp_path):
     env = {**os.environ, "PYTHONPATH": str(ROOT / "tests" / "fakes")}
     result = subprocess.run([sys.executable, "main.py"], cwd=client, env=env, capture_output=True, timeout=30)
     assert result.returncode == 1
+
+
+def test_picked_colour_follows_the_effect(controller):
+    controller.start_effect("blink", {"red": 0, "green": 255, "blue": 0})
+    controller.start_effect("custom_color", {"red": 255, "green": 0, "blue": 0})
+    controller.start_effect("rainbow_cycle", None)
+    controller.start_effect("blink", None)
+    assert controller.state()["rgb_color"] == [255, 0, 0]
+    controller.start_effect("fade", None)
+    assert controller.state()["rgb_color"] == [255, 0, 0]
+
+
+def test_a_picked_fade_colour_follows_the_effect(controller):
+    controller.start_effect("fade", {"from_red": 4, "from_green": 5, "from_blue": 6})
+    controller.start_effect("blink", None)
+    assert controller.state()["rgb_color"] == [4, 5, 6]
+
+
+def test_picked_colour_survives_a_restart(controller, make_controller):
+    controller.start_effect("custom_color", {"red": 1, "green": 2, "blue": 3})
+    controller.start_effect("rainbow_cycle", None)
+    restarted = make_controller()
+    restarted.start_effect("blink", None)
+    assert restarted.state()["rgb_color"] == [1, 2, 3]
+
+
+def test_a_setting_change_does_not_bring_back_an_old_colour(controller):
+    controller.start_effect("blink", {"red": 1, "green": 2, "blue": 3})
+    controller.start_effect("custom_color", {"red": 9, "green": 9, "blue": 9})
+    controller.start_effect("blink", {"speed": 70})
+    assert controller.state()["rgb_color"] == [9, 9, 9]
+
+
+def test_retired_speed_keeps_effect_and_colour(make_controller, state_path):
+    write(state_path, {"version": 2, "on": False, "brightness": 90, "effect": "blink",
+                       "args": {"red": 1, "green": 2, "blue": 3, "blinking_speed": 7}, "last_event_at": None})
+    snapshot = make_controller().snapshot()
+    assert (snapshot["effect"], snapshot["color"]) == ("blink", [1, 2, 3])
+    assert snapshot["args"]["speed"] == 50
+
+
+@pytest.mark.parametrize("color", ["red", [1, 2], [1, 2, 999], [True, 0, 0]])
+def test_bad_saved_colour_keeps_the_rest(color, make_controller, state_path):
+    write(state_path, {"version": 2, "on": False, "brightness": 90, "effect": None, "args": {},
+                       "last_event_at": None, "color": color})
+    snapshot = make_controller().snapshot()
+    assert (snapshot["brightness"], snapshot["color"]) == (90, None)

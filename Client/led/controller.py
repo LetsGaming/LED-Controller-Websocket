@@ -36,6 +36,12 @@ from utils.utils import clamp_channel
 
 MAX_BRIGHTNESS = 255
 DEFAULT_EFFECT = "custom_color"
+# The arguments that hold the picked colour, by the colour kind of an effect.
+COLOR_KEYS = {"one": ("red", "green", "blue"), "two": ("from_red", "from_green", "from_blue")}
+# Names that older state files still hold. Dropping them keeps the saved effect.
+RETIRED_PARAMS = frozenset(
+    {"blinking_speed", "scan_speed", "yoyo_speed", "breathing_duration", "ripple_speed", "fading_speed"}
+)
 
 EFFECT_CLASSES: dict[str, type] = {
     "white": SetWhite,
@@ -64,6 +70,11 @@ EFFECT_CLASSES: dict[str, type] = {
 STATIC_EFFECTS = frozenset({"white", "custom_color", "custom_fill"})
 
 
+def _color_keys(name: object) -> tuple:
+    effect = EFFECTS.get(name) if isinstance(name, str) else None
+    return COLOR_KEYS.get(effect.color, ()) if effect else ()
+
+
 def _check_brightness(value: object) -> None:
     if type(value) is not int or not 0 <= value <= MAX_BRIGHTNESS:
         raise CatalogueError(f"brightness must be an integer from 0 to {MAX_BRIGHTNESS}")
@@ -85,6 +96,7 @@ class LEDController():
         self._effect = None
         self._args = {}
         self._memory = {}
+        self._color = None
         self._last_event_at = None
         self._animation = None
         self.animation_thread = None
@@ -136,10 +148,13 @@ class LEDController():
         if brightness is not None:
             _check_brightness(brightness)
         with self._lock:
-            if args is None:
-                args = {}
-            if isinstance(args, dict):
-                args = self._remembered(name) | args
+            given = {} if args is None else args
+            keys = _color_keys(name)
+            if isinstance(given, dict):
+                picked = dict(zip(keys, self._color)) if self._color else {}
+                args = self._remembered(name) | picked | given
+            else:
+                args = given
             complete = validate_args(name, args)
             self._stop_animation()
             previous = self._brightness
@@ -152,6 +167,10 @@ class LEDController():
                 raise
             self._effect, self._args = name, complete
             self._memory[name] = complete
+            if name == "white":
+                self._color = [MAX_BRIGHTNESS] * 3
+            elif any(key in given for key in keys):
+                self._color = [complete[key] for key in keys]
             self._on = True
             self._save()
         self._notify()
@@ -214,6 +233,7 @@ class LEDController():
                 "args": copy.deepcopy(self._args),
                 "last_event_at": self._last_event_at,
                 "memory": copy.deepcopy(self._memory),
+                "color": None if self._color is None else list(self._color),
             }
 
     def state(self) -> dict:
@@ -297,11 +317,16 @@ class LEDController():
             self._brightness = state["brightness"]
         self.strip.setBrightness(self._brightness)
         self._memory = state["memory"]
+        self._color = state["color"]
         if state["effect"] is not None:
             try:
-                self._args = validate_args(state["effect"], state["args"])
+                args = {key: value for key, value in state["args"].items() if key not in RETIRED_PARAMS}
+                self._args = validate_args(state["effect"], args)
                 self._effect = state["effect"]
                 self._memory.setdefault(self._effect, self._args)
+                keys = _color_keys(self._effect)
+                if self._color is None and keys:
+                    self._color = [self._args[key] for key in keys]
             except CatalogueError as error:
                 LOGGER.error("Discarding the saved effect: %s", error)
         self._last_event_at = state["last_event_at"]
