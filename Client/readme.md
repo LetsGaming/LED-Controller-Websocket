@@ -79,9 +79,9 @@ The section is required. The schedule turns the strip on and off at the given ti
 | `turn_on_time` | `sunset` | `sunset`, a time, or `""` for no turn-on |
 | `turn_off_time` | `00:00` | a time, or `""` for no turn-off. `sunset` is not valid here |
 
-Times can be `20:00`, `2000` or `8:00 PM`.
+Times can be `20:00`, `2000` or `8:00 PM`. A typo in `turn_on_time` skips the turn-on and logs an error.
 
-The schedule acts once for each scheduled time. A manual change stays until the next one. A time that passed while the Pi was off is applied at the next start. With an invalid `time_zone`, the client runs without the schedule and logs the error.
+The schedule acts once for each scheduled time. A manual change stays until the next one. A time that passed while the Pi was off is applied at the next start. This also happens after you delete `saved_animation.json`: the newest past event then applies. With an invalid `time_zone`, the client runs without the schedule and logs the error.
 
 ### Privacy
 

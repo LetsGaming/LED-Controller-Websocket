@@ -34,7 +34,7 @@ Use `led-server` for the server. After a change of `config.json`, restart the se
 sudo systemctl restart led-client
 ```
 
-A restart restores the saved state. Delete `saved_animation.json` while the service is stopped to start fresh.
+A restart restores the saved state. Delete `saved_animation.json` while the service is stopped to start fresh. The newest past schedule event then applies at the next start, so the strip can turn on or off at once.
 
 ## Update
 
