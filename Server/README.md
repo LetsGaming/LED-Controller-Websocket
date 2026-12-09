@@ -40,7 +40,7 @@ The installer creates `config.json` from `config_structure.json`. In a clone, co
 | `mqtt.base_topic` | `ledctl` | first part of the strip topics. Different for each server on one broker |
 | `mqtt.discovery_prefix` | `homeassistant` | discovery prefix of Home Assistant |
 
-Without `config.json`, or with an invalid value, the server logs a warning and uses the default. With the default `allowed_origins`, a browser GUI on another origin cannot call the API. The GUI that the server serves needs no entry.
+Without `config.json`, or with an invalid value, the server logs a warning and uses the default. With the default `allowed_origins`, a browser GUI on another origin cannot call the API. The GUI that the server serves needs no entry. The `config_structure.json` that the installer copies has an empty list. Add `http://localhost:5173` only to develop the GUI.
 
 A topic value must not be empty, contain `+` or `#`, or start or end with `/`.
 

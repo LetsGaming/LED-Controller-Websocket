@@ -7,6 +7,7 @@ import pytest
 
 import app as server_app
 from api.catalogue import EFFECTS
+from service.mqtt_bridge import BridgeDisabled, StripConnected
 from service.strip_service import StripService
 from utils import utils
 from websocket.strip_hub import StripError, StripTimeout, UnknownStrip
@@ -47,6 +48,47 @@ def hub():
 @pytest.fixture
 def client(hub):
     return server_app.create_app(StripService(hub), [ORIGIN]).test_client()
+
+
+class FakeBridge:
+    def __init__(self, failure=None):
+        self.failure = failure
+        self.forgotten = []
+
+    def forget(self, strip_id):
+        if self.failure:
+            raise self.failure
+        self.forgotten.append(strip_id)
+
+
+def forget_client(hub, bridge):
+    return server_app.create_app(StripService(hub), [ORIGIN], bridge=bridge).test_client()
+
+
+def test_forget_route_clears_a_strip(hub):
+    bridge = FakeBridge()
+
+    response = forget_client(hub, bridge).delete("/led/strips/gone/home-assistant")
+
+    assert response.status_code == 200
+    assert response.json == {"data": {"removed": True}}
+    assert bridge.forgotten == ["gone"]
+
+
+def test_forget_route_refuses_a_connected_strip(hub):
+    response = forget_client(hub, FakeBridge(StripConnected("a"))).delete("/led/strips/a/home-assistant")
+
+    assert_error(response, 409, "strip_connected")
+
+
+def test_forget_route_without_a_bridge(hub):
+    assert_error(forget_client(hub, None).delete("/led/strips/a/home-assistant"), 503, "mqtt_disabled")
+
+
+def test_forget_route_after_the_bridge_stopped(hub):
+    response = forget_client(hub, FakeBridge(BridgeDisabled())).delete("/led/strips/a/home-assistant")
+
+    assert_error(response, 503, "mqtt_disabled")
 
 
 def strip(strip_id):

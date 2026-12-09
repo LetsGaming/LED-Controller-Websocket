@@ -72,6 +72,14 @@ Each client has its own sunset schedule. For a strip that HA controls, set `suns
 
 The effect names start with their group: `Moving`, `Pulsing`, `Rainbow` or `Static`. The web GUI shows other names for the same effects.
 
+| HA effect | Web GUI effect |
+|---|---|
+| `Moving: Color Chase`, `Moving: Color Wipe`, `Moving: Random Bounce`, `Moving: Ripple`, `Moving: Scanner`, `Moving: Theater Chase`, `Moving: Yoyo` | `color_chase`, `color_wipe`, `random_bounce`, `color_ripple`, `scanner_effect`, `theater_chase`, `yoyo_theater` |
+| `Pulsing: Blink`, `Pulsing: Breathing`, `Pulsing: Fade`, `Pulsing: Sparkle`, `Pulsing: Strobe` | `blink`, `breathing_effect`, `fade`, `sparkle`, `strobe` |
+| `Rainbow: Bounce`, `Rainbow: Comet`, `Rainbow: Custom Colors`, `Rainbow: Cycle`, `Rainbow: Theater Chase` | `rainbow_bounce`, `rainbow_comet`, `custom_rainbow_cycle`, `rainbow_cycle`, `theater_chase_rainbow` |
+| `Static: Partial Fill` | `custom_fill` |
+| `off` | `custom_color` and `white`. HA shows `off` for both |
+
 Set effect parameters (speed, tail length, second colour, colour list and so on) in the web GUI. HA has no controls for them.
 
 For one control for all strips, create a light group in HA.
@@ -80,11 +88,32 @@ A strip shows `unavailable` if it is not connected to the server, or if the serv
 
 ## Remove a strip
 
-To remove a retired strip, delete its device in HA. The server publishes only connected strips.
+The server publishes only connected strips, and the broker keeps what it published. A retired strip stays in HA until you clear it. Disconnect the strip first. The server refuses to clear a connected strip, because it would publish itself again. "removed" in the reply means the clear messages were handed to the MQTT client. With the broker down they are queued, not confirmed. This is untested with a real HA.
+
+With the API (`<id>` is the ID of the strip, as in `GET /led/strips`):
+
+```bash
+curl -X DELETE http://localhost:5000/led/strips/<id>/home-assistant
+```
+
+By hand:
+
+1. Delete the device in HA.
+2. Clear the retained topics on the broker. Replace `<id>` with the ID of the strip. If the ID has characters other than letters, digits, `-` and `_`, the topic has a changed ID, so read the exact name in an MQTT client.
+
+   ```bash
+   mosquitto_pub -h <broker> -u <user> -P <password> -r -n -t homeassistant/device/ledctl_<id>/config
+   mosquitto_pub -h <broker> -u <user> -P <password> -r -n -t ledctl/<id>/availability
+   mosquitto_pub -h <broker> -u <user> -P <password> -r -n -t ledctl/<id>/state
+   ```
+
+   `ledctl` and `homeassistant` are your `base_topic` and `discovery_prefix`.
 
 ## Two servers on one broker
 
-Give each server a different `base_topic`.
+Give each server a different `base_topic`. With the same `base_topic`, the servers share one availability topic. Each server then marks the strips of the other server as offline when it connects, and when one server stops, the strips of the other show `unavailable`.
+
+Do not connect the same strip to two servers. The discovery topic and the unique ID of a strip do not depend on `base_topic`, so the two servers overwrite each other's entry.
 
 ## Update from an earlier version
 
