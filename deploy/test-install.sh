@@ -23,6 +23,7 @@ export LED_APT=$work/apt
 export LED_BOOT_CONFIG=$work/boot/config.txt
 export LED_MODPROBE_DIR=$work/modprobe
 export LED_REBOOT=$work/reboot
+export LED_PROC_MODULES=$work/missing-modules
 export LED_JOURNALCTL=$work/journalctl
 
 client=$LED_ROOT/client
@@ -82,7 +83,7 @@ cat >"$LED_APT" <<'FAKE'
 #!/usr/bin/env bash
 mkdir -p "$FAKE_STATE"
 echo "${DEBIAN_FRONTEND:-unset} $*" >>"$FAKE_STATE/apt"
-if [[ $1 == install ]]; then
+if [[ " $* " == *" install "* ]]; then
   [[ -z ${FAKE_APT_FAIL:-} ]] || exit 100
   for arg in "$@"; do
     case $arg in
@@ -764,7 +765,7 @@ installer client --server 10.6.6.6 || fail "install"
 fresh
 : >"$work/no-venv"
 FAKE_NO_VENV_FILE=$work/no-venv installer client --server 10.6.6.6 || fail "install without venv support"
-grep -qx "noninteractive install -y --no-install-recommends python3-venv" "$FAKE_STATE/apt" ||
+grep -qx "noninteractive -o DPkg::Lock::Timeout=120 install -y --no-install-recommends python3-venv" "$FAKE_STATE/apt" ||
   fail "python3-venv not installed through apt"
 assert_version "$client" v1.0.0
 fresh
@@ -781,13 +782,13 @@ echo "system: a pip failure installs the compiler packages and tries once more"
 fresh
 : >"$work/need-cc"
 FAKE_PIP_NEED=$work/need-cc installer client --server 10.6.6.6 || fail "install with a compiler install"
-grep -qx "noninteractive install -y --no-install-recommends build-essential python3-dev" "$FAKE_STATE/apt" ||
+grep -qx "noninteractive -o DPkg::Lock::Timeout=120 install -y --no-install-recommends build-essential python3-dev" "$FAKE_STATE/apt" ||
   fail "build-essential not installed"
 assert_version "$client" v1.0.0
 fresh
 rm -rf "$LED_ROOT"
 if FAKE_PIP_FAIL=1 installer client; then fail "a second pip failure was ignored"; fi
-[[ $(count_lines "^noninteractive install" "$FAKE_STATE/apt") == 1 ]] || fail "apt install did not run exactly once"
+[[ $(count_lines "^noninteractive -o DPkg::Lock::Timeout=120 install" "$FAKE_STATE/apt") == 1 ]] || fail "apt install did not run exactly once"
 grep -q "pip failed. Nothing changed" "$work/log" || fail "wrong error after the retry"
 grep -q "build-essential python3-dev" "$work/log" || fail "no compiler hint"
 [[ ! -e $LED_ROOT ]] || fail "failed install left files"
@@ -812,6 +813,16 @@ installer client --server 10.6.6.6 || fail "second run"
 [[ $(cat "$backup") == sentinel ]] || fail "backup was overwritten"
 grep -q "no change" "$work/log" || fail "second run did not report no change"
 [[ $(cat "$FAKE_STATE/client") == active ]] || fail "no change and a server: the service was not started"
+
+echo "system: a loaded audio module keeps the reboot needed"
+fresh
+echo "snd_bcm2835 49152 0 - Live 0x0000000000000000" >"$work/modules"
+LED_PROC_MODULES=$work/modules installer client --server 10.6.6.6 --reboot || fail "install with a loaded module"
+[[ $(count_lines reboot "$FAKE_STATE/reboot") == 1 ]] || fail "no reboot for a loaded audio module"
+! grep -q "^start " "$FAKE_STATE/calls" || fail "started with the audio module loaded"
+: >"$work/modules"
+installer client --server 10.6.6.6 || fail "install after the reboot"
+[[ $(cat "$FAKE_STATE/client") == active ]] || fail "not started after the module is gone"
 
 echo "system: an absent audio line is appended once"
 reset_boot 'gpu_mem=16'
@@ -887,6 +898,143 @@ fresh
 if LED_CONFIG_PYTHON=$work/badpy installer client --leds 5; then fail "failed edit accepted"; fi
 [[ $(cat "$LED_BOOT_CONFIG") == "dtparam=audio=on" ]] || fail "boot config changed after a failure"
 [[ ! -e $backup && ! -e $LED_MODPROBE_DIR ]] || fail "boot files written after a failure"
+
+real_awk=$(command -v awk)
+real_mv=$(command -v mv)
+real_mktemp=$(command -v mktemp)
+mkdir "$work/bootstubs"
+cat >"$work/bootstubs/awk" <<FAKE
+#!/usr/bin/env bash
+if [[ \$* == *dtparam=audio* ]]; then
+  case \${FAKE_BOOT_FAIL:-} in
+    awk) exit 1 ;;
+    empty) [[ \$* == *emit=1* ]] && exit 0 ;;
+    short) [[ \$* != *emit=1* ]] || { "$real_awk" "\$@" | head -c 3; exit 0; } ;;
+  esac
+fi
+exec "$real_awk" "\$@"
+FAKE
+cat >"$work/bootstubs/mv" <<FAKE
+#!/usr/bin/env bash
+if [[ \${@: -1} == "\$LED_BOOT_CONFIG" ]]; then
+  case \${FAKE_BOOT_FAIL:-} in
+    mv) exit 1 ;;
+    term) kill -TERM \$PPID; sleep 2; exit 1 ;;
+  esac
+fi
+exec "$real_mv" "\$@"
+FAKE
+cat >"$work/bootstubs/mktemp" <<FAKE
+#!/usr/bin/env bash
+if [[ \${FAKE_BOOT_FAIL:-} == mktemp && \$* == *config.txt* ]]; then exit 1; fi
+exec "$real_mktemp" "\$@"
+FAKE
+chmod +x "$work/bootstubs/"*
+
+# boot_case ORIGINAL EXPECTED: runs an install on a boot config with these bytes (printf %b escapes).
+boot_case() {
+  reset_boot
+  printf '%b' "$1" >"$LED_BOOT_CONFIG"
+  printf '%b' "$2" >"$work/expected"
+  fresh
+  installer client --server 10.6.6.6 || fail "install for: $1"
+  cmp -s "$work/expected" "$LED_BOOT_CONFIG" || fail "wrong boot config for $1: $(od -c "$LED_BOOT_CONFIG" | head -n 5)"
+  no_leftovers
+}
+echo "system: boot config formats"
+boot_case 'gpu_mem=16\r\ndtparam=audio=on\r\n' 'gpu_mem=16\r\ndtparam=audio=off\r\n'
+boot_case 'gpu_mem=16\r\n' 'gpu_mem=16\r\ndtparam=audio=off\r\n'
+boot_case '\xef\xbb\xbfdtparam=audio=on\n' '\xef\xbb\xbfdtparam=audio=off\n'
+boot_case 'gpu=1\n[all]\nfoo=1\n' 'gpu=1\n[all]\nfoo=1\ndtparam=audio=off\n'
+boot_case 'gpu=1\n  [all]  \nfoo=1\n' 'gpu=1\n  [all]  \nfoo=1\ndtparam=audio=off\n'
+boot_case '[pi4]\ndtparam=audio=on\n' '[pi4]\ndtparam=audio=on\n[all]\ndtparam=audio=off\n'
+boot_case '[cm4]\ndtparam=audio=off\n' '[cm4]\ndtparam=audio=off\n[all]\ndtparam=audio=off\n'
+boot_case '[cm4] # board\nx=1\n' '[cm4] # board\nx=1\n[all]\ndtparam=audio=off\n'
+boot_case '[cm4]\nx=1\n[all]\ndtparam=audio=on\n' '[cm4]\nx=1\n[all]\ndtparam=audio=off\n'
+boot_case '  dtparam=audio=on  \nx=1' 'dtparam=audio=off\nx=1\n'
+
+echo "system: a modprobe file without a trailing newline keeps its line"
+reset_boot 'gpu_mem=16'
+mkdir -p "$LED_MODPROBE_DIR"
+printf 'blacklist other' >"$blacklist"
+fresh
+installer client --server 10.6.6.6 || fail "install"
+[[ $(cat "$blacklist") == $'blacklist other\nblacklist snd_bcm2835' ]] || fail "modprobe file wrong: $(cat "$blacklist")"
+
+echo "system: a missing boot config file is skipped"
+fresh
+reset_boot
+LED_BOOT_CONFIG=$work/boot/nothing.txt installer client --server 10.6.6.6 || fail "install with a missing boot config"
+[[ ! -e $work/boot/nothing.txt && ! -e $LED_MODPROBE_DIR ]] || fail "files written without a boot config"
+[[ $(cat "$FAKE_STATE/client") == active ]] || fail "service not started without a boot config"
+
+# boot_fails NAME: the boot step fails; the install stays, nothing starts, nothing reboots, exit is non-zero.
+boot_fails() {
+  local mode=$1
+  reset_boot 'gpu_mem=16' 'dtparam=audio=on'
+  cp "$LED_BOOT_CONFIG" "$work/orig"
+  fresh
+  if FAKE_BOOT_FAIL=$mode PATH=$work/bootstubs:$PATH installer client --server 10.6.6.6 --reboot 2>/dev/null; then
+    fail "a failed boot step ($mode) was reported as success"
+  fi
+  cmp -s "$work/orig" "$LED_BOOT_CONFIG" || fail "boot config changed after $mode"
+  no_leftovers
+  [[ ! -e $LED_MODPROBE_DIR || -z $(ls "$LED_MODPROBE_DIR") ]] || fail "modprobe file written after $mode"
+  [[ ! -e $FAKE_STATE/reboot ]] || fail "rebooted after $mode"
+  ! grep -q "^start " "$FAKE_STATE/calls" || fail "started after $mode"
+  grep -qx "enable led-client.service" "$FAKE_STATE/calls" || fail "service not enabled after $mode"
+  assert_version "$client" v1.0.0
+}
+echo "system: a failing boot step warns, keeps the install and starts nothing"
+for mode in awk empty short mv mktemp; do boot_fails "$mode"; grep -q "WARNING: .*boot settings" "$work/log" || fail "no warning for $mode"; done
+grep -q "By hand" "$work/log" || fail "no hand instructions"
+
+echo "system: an interrupted run leaves no temp file"
+reset_boot 'dtparam=audio=on'
+cp "$LED_BOOT_CONFIG" "$work/orig"
+fresh
+if FAKE_BOOT_FAIL=term PATH=$work/bootstubs:$PATH installer client --server 10.6.6.6 2>/dev/null; then fail "a terminated run succeeded"; fi
+cmp -s "$work/orig" "$LED_BOOT_CONFIG" || fail "boot config changed by a terminated run"
+no_leftovers
+
+echo "system: a symlinked boot config is not touched"
+reset_boot 'dtparam=audio=on'
+mv "$LED_BOOT_CONFIG" "$work/boot/real.txt"
+if ln -s "$work/boot/real.txt" "$LED_BOOT_CONFIG" 2>/dev/null && [[ -L $LED_BOOT_CONFIG ]]; then
+  fresh
+  if installer client --server 10.6.6.6; then fail "symlinked boot config accepted"; fi
+  [[ $(cat "$work/boot/real.txt") == "dtparam=audio=on" && ! -e $LED_MODPROBE_DIR ]] || fail "symlink target changed"
+  ! grep -q "^start " "$FAKE_STATE/calls" || fail "started with a symlinked boot config"
+else
+  echo "  (no symlinks here: symlink check skipped)"
+fi
+
+echo "system: --reboot without a server address does not reboot"
+reset_boot 'dtparam=audio=on'
+fresh
+installer client --reboot || fail "install"
+[[ ! -e $FAKE_STATE/reboot ]] || fail "rebooted without a server address"
+grep -q "not rebooting" "$work/log" || fail "no message"
+
+echo "system: the start decision reads config.json"
+reset_boot 'dtparam=audio=off'
+mkdir -p "$LED_MODPROBE_DIR"
+echo "blacklist snd_bcm2835" >"$blacklist"
+fresh
+installer client || fail "install with the template address"
+installer client || fail "re-run with the template address"
+! grep -q "^start " "$FAKE_STATE/calls" || fail "started on the template address"
+fresh
+installer client --server 10.7.7.7 || fail "install"
+echo inactive >"$FAKE_STATE/client"
+installer client || fail "re-run without --server"
+[[ $(cat "$FAKE_STATE/client") == active ]] || fail "a real address in config.json did not start the service"
+echo failed >"$FAKE_STATE/client"
+installer client || fail "re-run with a failed unit"
+[[ $(cat "$FAKE_STATE/client") == active ]] || fail "a failed unit was not started"
+echo activating >"$FAKE_STATE/client"
+if installer client; then fail "a unit that does not stay up was accepted"; fi
+grep -q "journal line" "$work/log" || fail "no log lines for a unit that does not stay up"
 
 echo "system: update runs no system step"
 reset_boot 'dtparam=audio=off'

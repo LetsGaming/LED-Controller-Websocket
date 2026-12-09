@@ -44,6 +44,7 @@ environment, for tests:
   LED_APT              apt-get command (default apt-get)
   LED_BOOT_CONFIG      boot config file (default /boot/firmware/config.txt, else /boot/config.txt)
   LED_MODPROBE_DIR     directory for snd-blacklist.conf (default /etc/modprobe.d)
+  LED_PROC_MODULES     module list to check for a loaded audio module (default /proc/modules)
   LED_REBOOT           reboot command (default: systemctl reboot)
   LED_JOURNALCTL       journalctl command (default journalctl)
 EOF
@@ -59,6 +60,7 @@ python=${LED_PYTHON:-python3}
 health_seconds=${LED_HEALTH_SECONDS:-15}
 tty=${LED_TTY:-/dev/tty}
 apt=${LED_APT:-apt-get}
+proc_modules=${LED_PROC_MODULES:-/proc/modules}
 modprobe_dir=${LED_MODPROBE_DIR:-/etc/modprobe.d}
 journalctl=${LED_JOURNALCTL:-journalctl}
 read -ra reboot_cmd <<<"${LED_REBOOT:-$systemctl reboot}"
@@ -69,6 +71,7 @@ use_service=1
 prepare_system=0
 apt_updated=0
 reboot_needed=0
+boot_failed=0
 boot_tmp=
 work=
 created_root=
@@ -374,11 +377,11 @@ last_update() {
 apt_install() {
   command -v "$apt" >/dev/null 2>&1 || return 1
   if ((!apt_updated)); then
-    DEBIAN_FRONTEND=noninteractive "$apt" update || echo "warning: apt update failed" >&2
+    DEBIAN_FRONTEND=noninteractive "$apt" -o DPkg::Lock::Timeout=120 update </dev/null || echo "warning: apt update failed" >&2
     apt_updated=1
   fi
   log "installing with apt: $*"
-  DEBIAN_FRONTEND=noninteractive "$apt" install -y --no-install-recommends "$@"
+  DEBIAN_FRONTEND=noninteractive "$apt" -o DPkg::Lock::Timeout=120 install -y --no-install-recommends "$@" </dev/null
 }
 
 # Builds the new release in $root/<part>/.new, or sets is_current if that version is installed.
@@ -750,76 +753,211 @@ find_boot_config() {
   return 1
 }
 
+drop_tmp() {
+  if [[ -n $boot_tmp ]]; then rm -f -- "$boot_tmp"; fi
+  boot_tmp=
+}
+
+# The boot functions below run inside conditions at times, where set -e is off: check every command.
+# Return codes: 0 changed, 1 no change, 2 error (nothing was moved into place).
 # Moves the temp file $2 over $1 with the owner and mode of $1. A FAT boot partition may refuse both.
 commit_temp() {
   if [[ -e $1 ]]; then
     chmod --reference="$1" -- "$2" 2>/dev/null || true
     chown --reference="$1" -- "$2" 2>/dev/null || true
   else
-    chmod 644 -- "$2"
+    chmod 644 -- "$2" || {
+      drop_tmp
+      return 2
+    }
   fi
-  sync
-  mv -f -- "$2" "$1"
+  sync || true
+  if ! mv -f -- "$2" "$1"; then
+    drop_tmp
+    return 2
+  fi
   boot_tmp=
+  sync || true
+  return 0
 }
 
-# Returns 1 when the setting is already in place.
+# The backup is written beside the original and renamed, so a half-written one never has the final name.
+make_backup() {
+  local cfg=$1 backup=$1.led-backup
+  [[ ! -s $backup ]] || return 0
+  [[ -s $cfg ]] || return 2
+  boot_tmp=$(mktemp "$backup.XXXXXX") || return 2
+  if ! cp -- "$cfg" "$boot_tmp" || ! cmp -s -- "$cfg" "$boot_tmp"; then
+    drop_tmp
+    return 2
+  fi
+  sync || true
+  if ! mv -f -- "$boot_tmp" "$backup"; then
+    drop_tmp
+    return 2
+  fi
+  boot_tmp=
+  sync || true
+  return 0
+}
+
+# Only lines before the first section and inside [all] count. A line in [pi4] applies to that board alone,
+# so dtparam=audio=off there does not free the pin and dtparam=audio=on there is left alone.
+# BINMODE keeps the carriage returns with an awk built for Windows. With emit=0 it prints "<mode> <bytes of replaced lines>", with emit=1 the new file. Line endings and a BOM stay.
+audio_awk='
+BEGIN { bom = "\357\273\277"; eff = 1 }
+{
+  line = $0; cr = ""; pre = ""
+  if (line ~ /\r$/) { cr = "\r"; sub(/\r$/, "", line); crlf = 1 }
+  if (NR == 1 && substr(line, 1, 3) == bom) { pre = bom; line = substr(line, 4) }
+  if (line ~ /^[ \t]*\[[^]]*\][ \t]*(#.*)?$/) {
+    name = line; sub(/^[ \t]*\[/, "", name); sub(/\].*$/, "", name)
+    last = name; sections = 1; eff = (name == "all")
+  }
+  if (eff && line ~ /^[ \t]*dtparam=audio=on[ \t]*$/) {
+    replaced++; lost += length($0)
+    if (emit) print pre "dtparam=audio=off" cr
+    next
+  }
+  if (eff && line ~ /^[ \t]*dtparam=audio=off[ \t]*$/) off = 1
+  if (emit) print $0
+}
+END {
+  if (replaced) mode = "replace"; else if (off) mode = "none"; else mode = "append"
+  if (!emit) { print mode, lost + 0; exit }
+  if (mode == "append") {
+    nl = crlf ? "\r\n" : "\n"
+    if (sections && last != "all") printf "[all]%s", nl
+    printf "dtparam=audio=off%s", nl
+  }
+}'
+
 set_audio_off() {
-  local cfg=$1 backup=$1.led-backup how last
-  if grep -Eq '^[[:space:]]*dtparam=audio=on[[:space:]]*$' "$cfg"; then
-    how=replace
-  elif grep -Eq '^[[:space:]]*dtparam=audio=off[[:space:]]*$' "$cfg"; then
-    return 1
-  else
-    how=append
+  local cfg=$1 status mode lost old_n new_n old_size new_size
+  [[ -s $cfg ]] || return 2
+  status=$(awk -v BINMODE=3 -v emit=0 "$audio_awk" "$cfg") || return 2
+  read -r mode lost <<<"$status"
+  case $mode in
+    none) return 1 ;;
+    replace | append) ;;
+    *) return 2 ;;
+  esac
+  [[ $lost =~ ^[0-9]+$ ]] || return 2
+  make_backup "$cfg" || return 2
+  boot_tmp=$(mktemp "$cfg.XXXXXX") || return 2
+  if ! awk -v BINMODE=3 -v emit=1 "$audio_awk" "$cfg" >"$boot_tmp"; then
+    drop_tmp
+    return 2
   fi
-  [[ -e $backup ]] || cp -- "$cfg" "$backup" || die "cannot back up $cfg. The boot settings are not changed."
-  boot_tmp=$(mktemp "$cfg.XXXXXX") || die "cannot write next to $cfg. The boot settings are not changed."
-  if [[ $how == replace ]]; then
-    sed -E 's/^[[:space:]]*dtparam=audio=on[[:space:]]*$/dtparam=audio=off/' "$cfg" >"$boot_tmp"
+  old_n=$(grep -c '' "$cfg") || old_n=0
+  new_n=$(grep -c '' "$boot_tmp") || new_n=0
+  old_size=$(wc -c <"$cfg") || old_size=0
+  new_size=$(wc -c <"$boot_tmp") || new_size=0
+  old_size=$((old_size))
+  new_size=$((new_size))
+  if [[ $mode == replace ]]; then
+    ((new_n == old_n && new_size >= old_size - lost)) || {
+      drop_tmp
+      return 2
+    }
   else
-    # A line after a filter such as [cm4] would only apply to that board.
-    last=$(grep -E '^[[:space:]]*\[[^]]*\][[:space:]]*$' "$cfg" | tail -n 1) || true
-    {
-      cat -- "$cfg"
-      [[ -z $(tail -c 1 "$cfg") ]] || echo
-      if [[ -n $last && ! $last =~ ^[[:space:]]*\[all\][[:space:]]*$ ]]; then echo "[all]"; fi
-      echo "dtparam=audio=off"
-    } >"$boot_tmp"
+    ((new_n >= old_n + 1 && new_n <= old_n + 2 && new_size > old_size)) || {
+      drop_tmp
+      return 2
+    }
   fi
-  commit_temp "$cfg" "$boot_tmp"
+  if ! grep -q 'dtparam=audio=off' "$boot_tmp"; then
+    drop_tmp
+    return 2
+  fi
+  commit_temp "$cfg" "$boot_tmp" || return 2
+  return 0
 }
 
 set_audio_blacklist() {
-  local conf=$modprobe_dir/snd-blacklist.conf
-  ! grep -Eqs '^[[:space:]]*blacklist[[:space:]]+snd_bcm2835[[:space:]]*$' "$conf" || return 1
-  mkdir -p -- "$modprobe_dir"
-  boot_tmp=$(mktemp "$conf.XXXXXX") || die "cannot write in $modprobe_dir. The boot settings are not changed."
-  {
-    if [[ -f $conf ]]; then
-      cat -- "$conf"
-      [[ -z $(tail -c 1 "$conf") ]] || echo
+  local conf=$modprobe_dir/snd-blacklist.conf old_size=0 new_size
+  if grep -Eqs '^[[:space:]]*blacklist[[:space:]]+snd_bcm2835[[:space:]]*$' "$conf"; then return 1; fi
+  mkdir -p -- "$modprobe_dir" || return 2
+  boot_tmp=$(mktemp "$conf.XXXXXX") || return 2
+  if [[ -f $conf ]]; then
+    old_size=$(wc -c <"$conf") || old_size=0
+    old_size=$((old_size))
+    if ! cat -- "$conf" >"$boot_tmp"; then
+      drop_tmp
+      return 2
     fi
-    echo "blacklist snd_bcm2835"
-  } >"$boot_tmp"
-  commit_temp "$conf" "$boot_tmp"
+    if [[ -n $(tail -c 1 "$conf") ]] && ! echo >>"$boot_tmp"; then
+      drop_tmp
+      return 2
+    fi
+  fi
+  if ! echo "blacklist snd_bcm2835" >>"$boot_tmp"; then
+    drop_tmp
+    return 2
+  fi
+  new_size=$(wc -c <"$boot_tmp") || new_size=0
+  new_size=$((new_size))
+  if ((new_size <= old_size)) || ! grep -qx 'blacklist snd_bcm2835' "$boot_tmp"; then
+    drop_tmp
+    return 2
+  fi
+  commit_temp "$conf" "$boot_tmp" || return 2
+  return 0
+}
+
+boot_warn() {
+  boot_failed=1
+  {
+    echo "WARNING: $1"
+    echo "WARNING: By hand: put the line dtparam=audio=off in $2 and the line blacklist snd_bcm2835 in $modprobe_dir/snd-blacklist.conf, then run: sudo reboot"
+  } >&2
+}
+
+audio_module_loaded() {
+  [[ -r $proc_modules ]] && grep -q '^snd_bcm2835[[:space:]]' "$proc_modules"
 }
 
 # Frees GPIO 18 from the audio output. Runs last, so a failed install never leaves it half done.
+# An error here is a warning: the install stays, but nothing starts and nothing reboots.
 prepare_boot() {
-  local cfg changed=0
+  local cfg changed=0 rc
   cfg=$(find_boot_config) || cfg=
   if [[ -z $cfg || ! -f $cfg ]]; then
     log "client: no boot config found, so the audio output is not changed. On a Raspberry Pi, GPIO 18 needs dtparam=audio=off."
     return 0
   fi
-  [[ ! -L $cfg ]] || die "$cfg is a symlink. The boot settings are not changed."
-  if set_audio_blacklist; then changed=1; fi
-  if set_audio_off "$cfg"; then changed=1; fi
+  if [[ -L $cfg ]]; then
+    boot_warn "$cfg is a symlink, so the boot settings were not changed" "$cfg"
+    return 0
+  fi
+  rc=0
+  set_audio_off "$cfg" || rc=$?
+  case $rc in
+    0) changed=1 ;;
+    1) ;;
+    *)
+      boot_warn "cannot change $cfg safely, so the boot settings were not changed" "$cfg"
+      return 0
+      ;;
+  esac
+  rc=0
+  set_audio_blacklist || rc=$?
+  case $rc in
+    0) changed=1 ;;
+    1) ;;
+    *)
+      if ((changed)); then reboot_needed=1; fi
+      boot_warn "cannot write $modprobe_dir/snd-blacklist.conf, so the audio module is not blacklisted" "$cfg"
+      return 0
+      ;;
+  esac
   if ((changed)); then
     reboot_needed=1
     log "client: turned the audio output off to free GPIO 18 (dtparam=audio=off in $cfg, backup $cfg.led-backup)"
     log "client: this follows general rpi_ws281x guidance and is not tested on hardware"
+  elif audio_module_loaded; then
+    reboot_needed=1
+    log "client: the audio setting is in place, but the audio module is still loaded. It needs a reboot."
   else
     log "client: the audio output is already off, no change"
   fi
@@ -846,30 +984,42 @@ client_server_known() {
 }
 
 finish_client() {
-  local unit
+  local unit state need_start=0 known=0 config=$root/client/config.json
   unit=$(unit_name client)
   if ((prepare_system)); then prepare_boot; fi
+  if ((boot_failed)); then
+    echo "client: the boot settings are not in place, so the service is not started and the system is not rebooted." >&2
+    echo "client: fix the boot settings as described above, then run this command again." >&2
+    return 1
+  fi
+  if client_server_known; then known=1; fi
+  state=$(service_state client)
   if ((reboot_needed)); then
-    if [[ -v opt[reboot] ]]; then
+    log "client: the boot settings take effect after a reboot."
+    if [[ -v opt[reboot] ]] && ((!known)); then
+      log "client: not rebooting: no server address is set. Set websocket.server_address in $config, then run: sudo reboot"
+    elif [[ -v opt[reboot] ]]; then
       log "client: rebooting now. The service starts after the reboot."
       sync
       "${reboot_cmd[@]}" || die "cannot reboot. Run: sudo reboot"
     else
-      log "client: the boot settings take effect after a reboot. The service starts then."
       log "reboot now: sudo reboot"
     fi
     return 0
   fi
-  if [[ $(service_state client) != inactive ]]; then
-    log "client: the service runs. Log: journalctl -u $unit -f"
-    return 0
-  fi
-  if ! client_server_known; then
+  case $state in
+    active)
+      log "client: the service runs. Log: journalctl -u $unit -f"
+      return 0
+      ;;
+    inactive | failed) need_start=1 ;;
+  esac
+  if ((need_start && !known)); then
     log "client: the service is enabled and not started, because no server address is set."
-    log "client: set websocket.server_address in $root/client/config.json, then: sudo systemctl start $unit"
+    log "client: set websocket.server_address in $config, then: sudo systemctl start $unit"
     return 0
   fi
-  if start_service client && stays_up client; then
+  if { ((!need_start)) || start_service client; } && stays_up client; then
     log "client: the service runs. Log: journalctl -u $unit -f"
     return 0
   fi
