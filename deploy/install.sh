@@ -378,7 +378,7 @@ stage_part() {
     die "$asset holds $version, not $requested"
 
   if [[ -f $dir/VERSION && $(<"$dir/VERSION") == "$version" ]] &&
-    "$dir/.venv/bin/python" -c '' >/dev/null 2>&1; then
+    "$dir/.venv/bin/python" -I -c '' >/dev/null 2>&1; then
     log "$part: already at $version"
     discard "$staged"
     is_current=1
@@ -386,11 +386,11 @@ stage_part() {
   fi
 
   log "$part: preparing $version"
-  "$python" -c 'import sys; sys.exit(sys.version_info < (3, 11))' ||
+  "$python" -I -c 'import sys; sys.exit(sys.version_info < (3, 11))' ||
     die "Python 3.11 or newer is required ($python is older or does not run). Nothing changed."
-  "$python" -m venv "$staged/.venv" ||
+  "$python" -I -m venv "$staged/.venv" ||
     die "cannot create a venv. On Debian: sudo apt install python3-venv. Nothing changed."
-  if ! "$staged/.venv/bin/python" -m pip install --disable-pip-version-check -r "$staged/requirements.txt"; then
+  if ! "$staged/.venv/bin/python" -I -m pip install --disable-pip-version-check -r "$staged/requirements.txt"; then
     [[ $part != client ]] ||
       echo "rpi_ws281x may need a compiler: sudo apt install build-essential python3-dev" >&2
     die "$part: pip failed. Nothing changed."
@@ -413,11 +413,11 @@ stage_part() {
 
 # Prints the problem and fails, so a prompt can ask again.
 check_value() {
-  local kind=$1 value=$2 host_re='^[][A-Za-z0-9._:-]+$'
+  local kind=$1 value=$2 host_re='^([A-Za-z0-9][A-Za-z0-9._-]*|\[[0-9A-Fa-f:.]+\])$'
   case $kind in
     server)
       [[ $value =~ $host_re ]] || {
-        printf 'the server address must be a host name or IP address, not: %q\n' "$value"
+        printf 'the server address must be a host name, an IPv4 address or an IPv6 address in brackets like [::1], not: %q\n' "$value"
         return 1
       }
       ;;
@@ -442,9 +442,19 @@ check_value() {
   esac
 }
 
+has_config_options() {
+  local key
+  for key in "${!opt[@]}"; do
+    [[ $key == reboot || $key == no_system ]] || return 0
+  done
+  return 1
+}
+
 option_value() {
   local kind=$1 option=$2 message
   [[ $# -ge 3 ]] || die "$option needs a value"
+  [[ $3 != --@(server|server-port|leds|pin|name|no-schedule|reboot|no-system|no-service|version) ]] ||
+    die "$option needs a value"
   message=$(check_value "$kind" "$3") || die "$option: $message"
   opt[$kind]=$3
 }
@@ -455,7 +465,13 @@ ask() {
   for try in 1 2 3; do
     printf '%s' "$label" >&2
     IFS= read -r -u 8 answer || answer=
-    [[ -n $answer ]] || return 0
+    if [[ -z $answer ]]; then
+      if [[ $kind == server && $try == 1 ]]; then
+        echo "The server address is empty. Enter it, or press Enter again to keep the template address." >&2
+        continue
+      fi
+      return 0
+    fi
     if message=$(check_value "$kind" "$answer"); then
       opt[$kind]=$answer
       return 0
@@ -469,11 +485,13 @@ ask() {
 prepare_client_options() {
   local config=$root/client/config.json
   [[ ! -e $config && ! -L $config ]] || return 0
-  if [[ -z ${opt[server]:-} || -z ${opt[leds]:-} || -z ${opt[name]:-} ]] && (exec 8<"$tty") 2>/dev/null; then
+  local need_name=0
+  if ((use_service)) && [[ -z ${opt[name]:-} ]]; then need_name=1; fi
+  if { [[ -z ${opt[server]:-} || -z ${opt[leds]:-} ]] || ((need_name)); } && (exec 8<"$tty") 2>/dev/null; then
     exec 8<"$tty"
     [[ -n ${opt[server]:-} ]] || ask server "LED controller server address (host or IP): "
     [[ -n ${opt[leds]:-} ]] || ask leds "Number of LEDs on the strip (Enter keeps the template value): "
-    [[ -n ${opt[name]:-} ]] || ask name "Name of this strip (Enter uses the host name): "
+    if ((need_name)); then ask name "Name of this strip (Enter uses the host name): "; fi
     exec 8<&-
   fi
   [[ -n ${opt[server]:-} ]] || {
@@ -482,18 +500,31 @@ prepare_client_options() {
   }
 }
 
-# Keeps the owner, the mode and every key it does not set.
-apply_client_config() {
-  local config=$root/client/config.json py=${LED_CONFIG_PYTHON:-$root/client/.venv/bin/python}
-  local -a edits=()
-  [[ ! -v opt[server] ]] || edits+=("websocket.server_address:s:${opt[server]}")
-  [[ ! -v opt[port] ]] || edits+=("websocket.server_port:k:${opt[port]}")
-  [[ ! -v opt[leds] ]] || edits+=("strip.LED_COUNT:n:${opt[leds]}")
-  [[ ! -v opt[pin] ]] || edits+=("strip.LED_PIN:n:${opt[pin]}")
-  [[ ! -v opt[no_schedule] ]] || edits+=("sunset_provider.disable_provider:b:true")
-  ((${#edits[@]})) || return 0
-  [[ ! -L $config ]] || die "$config is a symlink"
-  "$py" - "$config" "${edits[@]}" <<'PY' || die "cannot edit $config"
+config_edits=()
+
+build_config_edits() {
+  config_edits=()
+  [[ ! -v opt[server] ]] || config_edits+=("websocket.server_address:s:${opt[server]}")
+  [[ ! -v opt[port] ]] || config_edits+=("websocket.server_port:k:${opt[port]}")
+  [[ ! -v opt[leds] ]] || config_edits+=("strip.LED_COUNT:n:${opt[leds]}")
+  [[ ! -v opt[pin] ]] || config_edits+=("strip.LED_PIN:n:${opt[pin]}")
+  [[ ! -v opt[no_schedule] ]] || config_edits+=("sunset_provider.disable_provider:b:true")
+}
+
+config_python() {
+  if [[ -n ${LED_CONFIG_PYTHON:-} ]]; then
+    echo "$LED_CONFIG_PYTHON"
+  elif [[ -x $root/client/.new/.venv/bin/python ]]; then
+    echo "$root/client/.new/.venv/bin/python"
+  else
+    echo "$root/client/.venv/bin/python"
+  fi
+}
+
+# Keeps the owner, the mode and every key it does not set. -I: the script comes from stdin, so
+# without it the current directory would be on the import path of a process that runs as root.
+edit_config_file() {
+  "$(config_python)" -I - "$1" "${config_edits[@]}" <<'PY'
 import json, os, stat, sys, tempfile
 
 path = sys.argv[1]
@@ -533,21 +564,40 @@ except BaseException:
     os.unlink(temp)
     raise
 PY
+}
+
+# Runs the edit on a copy before the swap, so a failure leaves the install untouched.
+check_client_config() {
+  local config=$root/client/config.json source
+  build_config_edits
+  ((${#config_edits[@]})) || return 0
+  [[ ! -L $config ]] || die "$config is a symlink. Nothing changed."
+  source=$config
+  [[ -f $source ]] || source=$root/client/.new/config_structure.json
+  [[ -f $source ]] || source=$root/client/config_structure.json
+  cp -- "$source" "$work/config-check.json"
+  edit_config_file "$work/config-check.json" ||
+    die "cannot apply the options to $source. Nothing changed."
+}
+
+apply_client_config() {
+  local config=$root/client/config.json
+  build_config_edits
+  ((${#config_edits[@]})) || return 0
+  [[ ! -L $config ]] || die "$config is a symlink"
+  edit_config_file "$config" || die "cannot edit $config"
   log "client: updated $config"
 }
 
-# The full command is repeated because a drop-in can only reset ExecStart, not extend it.
+# The unit file is not copied, so a later release can change its ExecStart.
 write_client_name() {
-  local unit dropin_dir line escaped
-  unit=$unit_dir/$(unit_name client)
-  dropin_dir=$unit.d
-  line=$(grep -m1 '^ExecStart=' "$unit") || die "$unit has no ExecStart"
-  escaped=${opt[name]//\\/\\\\}
-  escaped=${escaped//\"/\\\"}
+  local dropin_dir escaped bs='\'
+  dropin_dir=$unit_dir/$(unit_name client).d
+  escaped=${opt[name]//"$bs"/"$bs$bs"}
+  escaped=${escaped//\"/"$bs\""}
   escaped=${escaped//%/%%}
-  escaped=${escaped//\$/\$\$}
   mkdir -p -- "$dropin_dir"
-  printf '[Service]\nExecStart=\n%s --name "%s"\n' "$line" "$escaped" >"$dropin_dir/10-name.conf.tmp"
+  printf '[Service]\nEnvironment="LED_NAME=%s"\n' "$escaped" >"$dropin_dir/10-name.conf.tmp"
   chmod 644 "$dropin_dir/10-name.conf.tmp"
   sync
   mv -f -- "$dropin_dir/10-name.conf.tmp" "$dropin_dir/10-name.conf"
@@ -575,6 +625,10 @@ configure_part() {
   fi
   install_unit "$part"
   if [[ $part == client && $command == client && -v opt[name] ]]; then write_client_name; fi
+  if [[ $part == client && $command == client ]] && has_config_options &&
+    [[ $(service_state client) != inactive ]]; then
+    log "client: the running service still has the old settings. restart: sudo systemctl restart $(unit_name client)"
+  fi
   if [[ $command == "$part" ]]; then "$systemctl" enable "$(unit_name "$part")"; fi
 }
 
@@ -732,6 +786,7 @@ main() {
     return 0
   fi
   [[ $EUID -eq 0 || -n ${LED_ROOT:-} ]] || die "run this with sudo"
+  if [[ $command == client && $action == update ]]; then prepare_client_options; fi
 
   trap cleanup EXIT
   trap 'exit 1' HUP INT TERM
@@ -749,7 +804,7 @@ main() {
   [[ $action != recover ]] || return 0
 
   # A killed run cannot clean up after itself.
-  for part in "$root"/.tmp.* "$root"/{client,server}/{.new,*.trash,.*.trash}; do
+  for part in "$root"/.tmp.* "$root"/{client,server}/{.new,*.trash,.*.trash} "$root"/client/.config.json.*; do
     if [[ -e $part ]]; then remove_tree "$part"; fi
   done
 
@@ -783,8 +838,6 @@ main() {
 
   if [[ " ${parts[*]} " == *" server "* ]]; then check_server_config; fi
 
-  if [[ $command == client ]]; then prepare_client_options; fi
-
   work=$(mktemp -d "$root/.tmp.XXXXXX")
   local download_url=$release_base/latest/download
   [[ -z $requested ]] || download_url=$release_base/download/$requested
@@ -798,6 +851,7 @@ main() {
     if ((is_current)); then current+=("$part"); else changed+=("$part"); fi
   done
 
+  if [[ $command == client ]]; then check_client_config; fi
   if [[ " ${parts[*]} " == *" server "* ]]; then ensure_server_user; fi
   install_self
   for part in "${current[@]}"; do configure_part "$part"; done

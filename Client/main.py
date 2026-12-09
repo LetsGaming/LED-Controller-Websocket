@@ -46,7 +46,7 @@ if __name__ == "__main__":
 
     # Create an event loop and run the main coroutine, passing the 'name' argument
     try:
-        asyncio.run(main(name=args.name))
+        asyncio.run(main(name=args.name or os.environ.get("LED_NAME")))
     except KeyboardInterrupt:
         LOGGER.info("Stopped")
     except Exception:
