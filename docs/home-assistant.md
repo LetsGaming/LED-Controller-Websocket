@@ -1,6 +1,6 @@
 # Home Assistant
 
-The server can publish each connected strip to Home Assistant (HA) over MQTT. HA creates one device with one RGB light for each strip. The web GUI continues to work.
+The server can publish each connected strip to Home Assistant (HA) over MQTT. HA creates one device for each strip, with one RGB light and four sliders. The web GUI continues to work.
 
 ## Requirements
 
@@ -62,7 +62,7 @@ Each client has its own sunset schedule. For a strip that HA controls, set `suns
 | Action in HA | Result on the strip |
 |---|---|
 | On, off, brightness | The same on the strip |
-| Select an effect | The effect starts with the settings last used on this strip. It keeps the visible colour if it takes one |
+| Select an effect | The effect starts with the settings last used on this strip, in the last picked colour |
 | Effect `off` | Solid colour |
 | Pick a colour during an effect with one colour | The effect continues in the new colour |
 | Pick a colour during `Fade` | The new colour replaces the first colour of the fade |
@@ -80,7 +80,18 @@ The effect names start with their group: `Moving`, `Pulsing`, `Rainbow` or `Stat
 | `Static: Partial Fill` | `custom_fill` |
 | `off` | `custom_color` and `white`. HA shows `off` for both |
 
-Set effect parameters (speed, tail length, second colour, colour list and so on) in the web GUI. HA has no controls for them.
+## The sliders
+
+| Slider | Range | Used by |
+|---|---|---|
+| `Speed` | 1 to 100 | Every effect that moves |
+| `Tail length` | 1 to 50 | `Moving: Scanner` |
+| `Sparkles` | 1 to 100 | `Pulsing: Sparkle` |
+| `Fill` | 0 to 100 % | `Static: Partial Fill` |
+
+A slider is unavailable if the running effect does not use it. A change restarts the effect with the new value. If the strip is off, it turns on.
+
+Set the second colour of `Fade`, the steps of `Fade` and the colour list in the web GUI.
 
 For one control for all strips, create a light group in HA.
 
@@ -105,6 +116,7 @@ By hand:
    mosquitto_pub -h <broker> -u <user> -P <password> -r -n -t homeassistant/device/ledctl_<id>/config
    mosquitto_pub -h <broker> -u <user> -P <password> -r -n -t ledctl/<id>/availability
    mosquitto_pub -h <broker> -u <user> -P <password> -r -n -t ledctl/<id>/state
+   mosquitto_pub -h <broker> -u <user> -P <password> -r -n -t ledctl/<id>/params
    ```
 
    `ledctl` and `homeassistant` are your `base_topic` and `discovery_prefix`.

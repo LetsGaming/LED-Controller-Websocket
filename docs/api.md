@@ -21,14 +21,15 @@ There is no authentication. See the security section of the [README](../README.m
 
 - Every `POST` needs `Content-Type: application/json` and a JSON object of at most 64 KiB.
 - `params` is optional and can be partial. Omitted params keep the last values that the strip used for this effect. A value that was never set has its default.
+- The colour is the exception: an omitted colour is the last colour that was picked on this strip, in any effect. `white` counts as picking white. This applies to `red`, `green`, `blue` and to the `from` colour of `fade`.
 - `brightness` of the effect route is optional. If you omit it, the brightness does not change.
 - Brightness and effect commands turn on a strip that is off.
 - The server waits up to 5 seconds for the reply of a strip.
-- `DELETE /led/strips/<id>/home-assistant` clears the retained MQTT topics of a retired strip (discovery, availability and state). "removed" means the clear messages were handed to the MQTT client. With the broker down they are queued, not confirmed. It works for an ID that is not connected, also one that was never published. See [Home Assistant](home-assistant.md#remove-a-strip).
+- `DELETE /led/strips/<id>/home-assistant` clears the retained MQTT topics of a retired strip (discovery, availability, state and params). "removed" means the clear messages were handed to the MQTT client. With the broker down they are queued, not confirmed. It works for an ID that is not connected, also one that was never published. See [Home Assistant](home-assistant.md#remove-a-strip).
 
 ```bash
 curl -X POST http://localhost:5000/led/all/blink \
-  -H "Content-Type: application/json" -d '{"blinking_speed": 5}'
+  -H "Content-Type: application/json" -d '{"speed": 70}'
 ```
 
 ## Objects
@@ -42,7 +43,7 @@ curl -X POST http://localhost:5000/led/all/blink \
     "brightness": 128,
     "rgb_color": [255, 147, 41],
     "effect": "blink",
-    "params": {"red": 255, "green": 147, "blue": 41, "blinking_speed": 2}
+    "params": {"red": 255, "green": 147, "blue": 41, "speed": 50}
   }
 }
 ```
@@ -98,13 +99,10 @@ Extra parameters:
 
 | Effect | Parameter | Min | Max | Default | Label |
 |---|---|---|---|---|---|
+| all except `white`, `custom_color`, `custom_fill` | `speed` | 1 | 100 | 50 (`strobe`: 100) | Speed |
 | `custom_fill` | `percentage` | 0 | 100 | 50 | Filled part (%) |
-| `blink` | `blinking_speed` | 1 | 20 | 2 | Speed |
 | `sparkle` | `sparkle_count` | 1 | 100 | 20 | Sparkles |
-| `scanner_effect` | `scan_speed` | 1 | 200 | 50 | Speed |
 | `scanner_effect` | `tail_length` | 1 | 50 | 8 | Tail length |
-| `yoyo_theater` | `yoyo_speed` | 1 | 5000 | 1000 | Cycle length |
-| `breathing_effect` | `breathing_duration` | 1 | 30 | 4 | Seconds per half breath |
-| `color_ripple` | `ripple_speed` | 1 | 100 | 30 | Speed |
 | `fade` | `steps` | 2 | 200 | 50 | Steps |
-| `fade` | `fading_speed` | 1 | 20 | 2 | Speed |
+
+A higher `speed` is faster: 100 is four times as fast as 50, and 1 is a quarter. `blink` and `strobe` never flash more than 3 times per second, so `strobe` is at its fastest at 100.

@@ -1,6 +1,13 @@
 # Upgrade from the old version
 
-For installs from before version 2.0.
+## From 2.2 or earlier: effect speed
+
+Update the server and every Pi at the same time.
+
+- One setting `speed` (1 to 100) replaces `blinking_speed`, `scan_speed`, `yoyo_speed`, `breathing_duration`, `ripple_speed` and `fading_speed`. Change automations and scripts that send the old names, because the server rejects them.
+- Saved speed values start again at the default. The saved effect and colour stay.
+
+## From before version 2.0
 
 The protocol and the HTTP API changed. Old and new parts do not work together. Update the server and every Pi at the same time.
 
