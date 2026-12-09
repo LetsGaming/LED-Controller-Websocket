@@ -1,6 +1,6 @@
 # Raspberry Pi and service operation
 
-How to operate a release install. To install, see the [README](../README.md#install).
+How to operate a release install. To install, see the [Install guide](install.md).
 
 The client has not yet run on a real LED strip. CI installs it without starting it.
 
@@ -106,10 +106,10 @@ Reboot after step 1 or 2. Packages that apt installed stay. Run the installer wi
 
 ## Move from a cloned install
 
-These steps assume a clone in `/opt/LED-Controller-Websocket`. Use your path if it differs. Read the [upgrade section](../README.md#upgrade-from-the-old-version) of the README too.
+These steps assume a clone in `/opt/LED-Controller-Websocket`. Use your path if it differs. Read the [upgrade notes](upgrading.md) too.
 
 1. Stop every client or server that you started by hand.
-2. Run the installer ([README](../README.md#install)). It stops an old `led-client` or `led-server` service, saves its unit file with the suffix `.bak` and replaces it. It does not start the new service.
+2. Run the installer ([Install guide](install.md)). It stops an old `led-client` or `led-server` service, saves its unit file with the suffix `.bak` and replaces it. It does not start the new service.
 3. Copy your files. On a Pi:
 
    ```bash

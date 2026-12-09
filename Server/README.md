@@ -2,7 +2,7 @@
 
 A Flask HTTP API for the GUI, and a WebSocket hub that the Raspberry Pi clients connect to.
 
-Requires Python 3.11 or newer. Installation is in the [root README](../README.md#install). Read its security section first: the server has no authentication.
+Requires Python 3.11 or newer. Installation is in the [Install guide](../docs/install.md). Read its security section first: the server has no authentication.
 
 ## Run
 
@@ -22,7 +22,7 @@ cd Server
 python app.py
 ```
 
-A clone has no built GUI in `Server/web`, so start the GUI separately ([root README](../README.md#gui)).
+A clone has no built GUI in `Server/web`, so start the GUI separately ([Development](../docs/development.md#gui)).
 
 ## Configuration
 

@@ -4,7 +4,7 @@ Drives one WS281x strip on a Raspberry Pi and connects to the server. Requires P
 
 ## Install and run
 
-Wire the strip ([Hardware](#hardware)), then run the one-command install on the Pi. The command, all options, what it changes and how to undo it are in the [README](../README.md#client-on-each-raspberry-pi). The installer needs Python 3.11 or newer, `curl`, root access and internet access.
+Wire the strip ([Hardware](#hardware)), then run the one-command install on the Pi. The command, all options, what it changes and how to undo it are in the [Install guide](../docs/install.md#strip-client-on-each-raspberry-pi). The installer needs Python 3.11 or newer, `curl`, root access and internet access.
 
 The strip shows the host name of the Pi unless you give `--name`. To change the name later, run the installer again with `--name`, or see [Change the service](../docs/pi-operation.md#change-the-service). The client takes the name from `--name`, then from the variable `LED_NAME`, then from the host name. Updates and rollback: [Raspberry Pi and service operation](../docs/pi-operation.md).
 
@@ -52,21 +52,7 @@ Use this if you do not want the installer to change the system. Do the steps of 
 
 ## Hardware
 
-This section is general knowledge about WS281x strips and the `rpi_ws281x` library. This project did not test any of it on hardware.
-
-**Board.** A Raspberry Pi Zero W, Zero 2 W, 3 or 4. The pinned `rpi_ws281x` 5.0.0 does not support the Raspberry Pi 5.
-
-**Data pin.** The template uses GPIO 18 (BCM number, pin 12 on the header) with `LED_CHANNEL` 0. This pin uses the PWM hardware that the onboard audio output also uses. The installer turns the onboard audio off for this reason. Without it, the strip can flicker or stay dark. The Pi then has no analog audio on the headphone jack. HDMI audio and USB sound cards are not affected.
-
-**Wiring.**
-
-- The Pi sends 3.3 V logic. Most strips expect 5 V logic. Put a level shifter between the Pi and the first LED (for example a 74AHCT125 or 74HCT245 powered with 5 V). Some strips work without one, but it is not reliable.
-- Put a resistor of about 300 to 470 ohms in series in the data line, close to the first LED.
-- Connect the ground of the Pi, the ground of the strip supply and the ground of the level shifter together. Without a common ground the data signal does not work.
-- Power the strip from its own 5 V supply. Do not power it from the 5 V pin of the Pi. Add a capacitor of about 1000 microfarad across the supply at the strip.
-- Power the Pi from its own supply as usual.
-
-**Power budget.** One LED draws up to about 60 mA at full white (20 mA for each color). Multiply by `LED_COUNT`: 150 LEDs need up to 9 A, 300 LEDs up to 18 A. Choose a supply with some margin. For long strips, connect the supply at more than one point, because the voltage drops along the strip and the far end turns yellow or dim. A lower `LED_BRIGHTNESS` lowers the load, but the strip can still be set to full white.
+Pin layout, wiring and the parts your strip needs: [Wiring guide](../docs/wiring.md). RGBW strips are not supported.
 
 ## Development
 
@@ -174,6 +160,6 @@ Common causes:
 | The strip stays dark, and the log shows no error | Check the wiring, the common ground and the power supply ([Hardware](#hardware)). Check that `LED_PIN` and `LED_COUNT` match the strip. Check that the onboard audio is off (a reboot is needed after the change). |
 | The strip flickers or shows wrong colors | Usually the level shifter, the resistor, the ground or the power supply. Also check that the onboard audio is off. |
 | The client runs but the server shows no strip | `websocket.server_address` or `websocket.server_port` is wrong, the server is down, or a firewall blocks the hub port. The client tries again every 5 seconds. |
-| The strip shows the wrong name | Set it with `--name` and restart the service ([README](../README.md#client-on-each-raspberry-pi)). |
+| The strip shows the wrong name | Set it with `--name` and restart the service ([Install guide](../docs/install.md#strip-client-on-each-raspberry-pi)). |
 | A change in `config.json` has no effect | Restart the service: `sudo systemctl restart led-client`. |
 | pip fails on `rpi_ws281x` | Install the compiler: `sudo apt install build-essential python3-dev`, then run the installer again. |
