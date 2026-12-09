@@ -53,14 +53,14 @@ Measured contrast (dark / light): text on surface 15.33 / 17.82; muted on surfac
 | Mode switch | two segments: Color, Effects | |
 | Swatches | 48px circles, selected has a ring and a check | Custom color: hue and saturation sliders. |
 | Effect preview | canvas strip of 30 pixels, hidden from assistive technology | The only color besides the light itself. A sketch of the effect, the one motion that is not a state change. A still frame under reduced motion. |
-| Selected effect | large preview, "Group: Name", one description line | Only with a selected effect. Stays at the top with the filter while the list scrolls. |
+| Selected effect | large preview, "Group: Name", one description line | Only with a selected effect. Stays at the top with the filter while the list scrolls, except on screens at most 600px high, where it scrolls with the list. |
 | Effect filter | round chips: All and each group that has effects, `aria-pressed` | All shows group headings. Groups: Moving, Pulsing, Rainbow, Static, and Other for an unknown effect. |
-| Effect tile | preview above the name, selected mark, two or more columns | Sorted by name inside a group. Selecting starts it with saved or default values. `white` and `custom_color` are not listed: the Color panel covers them. |
+| Effect tile | preview above the name, selected mark, two or more columns | Sorted by name inside a group. Selecting sends no values: the strip uses the values it remembers for that effect, else the defaults. `white` and `custom_color` are not listed: the Color panel covers them. |
 | Parameter | named slider with value | Only the parameters of the selected effect. |
-| Effect colors | swatches: one set, or a start and an end set | Defaults come from the GUI, see below. |
+| Effect colors | swatches: one set, or a start and an end set | Defaults are display copies held by the GUI, see below. |
 | Color list | 2 to 8 native color inputs, each with a remove button, and Add color | Only for effects that take a list. |
 | All power | two outlined buttons: All on, All off | Only on All strips. There is no single shared state to toggle. |
-| Message | inline under the control, problem plus next step | No toast for success. A color or effect failure is the last item of the panel and sticks to the bottom of the screen, at most 40% of the viewport high, with its own scroll. |
+| Message | inline under the control, problem plus next step | No toast for success. A color or effect failure is the last item of the panel and sticks to the bottom of the screen, at most `--led-messages-max` (40vh) high, with its own scroll. |
 | Primary button | filled | At most one per view. |
 
 ## Layout
@@ -75,7 +75,7 @@ Measured contrast (dark / light): text on surface 15.33 / 17.82; muted on surfac
 
 **All strips** sends one command to every strip. It reads no state: the controls show what was last sent from this screen, and brightness has no figure before the first send. A failure names each strip that did not accept the command.
 
-**Effect color defaults:** `GET /led/effects` publishes parameter defaults but no color defaults. The GUI holds them in `lib/effectColors.ts`: one color is warm white; start and end are warm white and blue; a list is red, green, blue.
+**Effect color defaults:** `GET /led/effects` publishes parameter defaults but no color defaults. The GUI holds a copy of the server's color defaults in `lib/effectColors.ts`, to show the controls and previews before the strip answers: one color is warm white; start and end are warm white and blue; a list is red, green, blue.
 
 No side menu. DOM order equals visual order. Height budget: at 360x740 the first swatch row is visible without scrolling.
 
@@ -92,11 +92,13 @@ Power, brightness, color and effect come from the strip.
 | Never read | no value yet | "Reading", no value, controls disabled |
 | Server down | list request fails | "Cannot reach the server", Retry. Never "no strips". |
 
+The effect list loads once. While it loads the Effects panel reads "Reading". If it fails, the panel shows a message with Retry. A strip that runs an effect reads "On" until the list is loaded.
+
 Re-read on open, on window focus, every 30 s while visible, and after each command.
 
 ## Copy
 
-- Words: **strip**, **All strips**, **Color**, **Effects**, **Brightness**. Power is "On" or "Off". A strip that is on and runs an effect reads "On, " and the effect label, for example "On, Rainbow Cycle". It reads "On" for a plain color, or when the label is not known. A long label wraps.
+- Words: **strip**, **All strips**, **Color**, **Effects**, **Brightness**. Power is "On" or "Off". A strip that is on and runs an effect reads "On, " and the effect label, for example "On, Rainbow: Cycle" (group, colon, name). An effect in the group Other shows only its label. It reads "On" for a plain color, or when the effect list is not loaded or lacks the effect. A long label wraps.
 - No identifiers, no server messages, no "request completed".
 - Controls name their action. Errors name the problem and the recovery.
 - English only. All strings in one module, so a second language is one file.

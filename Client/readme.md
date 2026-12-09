@@ -18,7 +18,7 @@ sudo nano /opt/led-controller/client/config.json
 sudo systemctl start led-client
 ```
 
-Releases exist only after a `v*` tag is published. This client install is not yet verified on a real Raspberry Pi.
+The installer needs Python 3.11 or newer with `python3-venv`, `curl`, root access and internet access. The client has not yet run on a real LED strip. CI installs it without starting it.
 
 pip compiles `rpi_ws281x` from source if it finds no ready package. Then it needs a C compiler and the Python headers (on Raspberry Pi OS: `sudo apt install build-essential python3-dev`).
 
@@ -64,7 +64,7 @@ All keys are required.
 | `server_port` | `"8888"` | hub port of the server (required) |
 | `strip_id` | `""` | optional ID, at most 128 characters, without `/`, and not `.` or `..`. Empty: `<Pi serial>-<LED_CHANNEL>` |
 
-Each client needs its own ID. Two clients with the same ID replace each other on the server. The generated ID stays the same after a reboot.
+Each client needs its own ID. Two clients with the same ID replace each other on the server. The generated ID stays the same after a reboot. An invalid `strip_id` stops the client at start with a "Fatal error" log entry.
 
 ### sunset_provider
 
