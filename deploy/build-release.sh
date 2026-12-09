@@ -32,6 +32,7 @@ build_web() {
   local gui=$work/gui
   copy_tracked GUI "$gui"
   printf '{"server":{"baseUrl":"","port":0}}\n' >"$gui/config.json"
+  bash "$repo/deploy/stamp-version.sh" "$version" "$gui/package.json"
   (cd "$gui" && npm ci && npm run build)
   # An absolute API base would pin every installation to the build machine's server.
   if grep -rEq 'baseUrl:["'\''`]https?:' "$gui/dist"; then

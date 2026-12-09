@@ -121,7 +121,7 @@ On Windows PowerShell, use `python -m venv .venv` and `.venv\Scripts\Activate.ps
 | `api.allowed_origins` | none | web addresses of the GUI that browsers may call the API from |
 | `websocket.port` | `8888` | strip hub port |
 
-An origin is scheme, host and port, exactly as the browser shows the GUI, without a path. The template allows the GUI development server on the same machine (`http://localhost:5173`). Replace the other entries, for example:
+An origin is scheme, host and port, exactly as the browser shows the GUI, without a path. The template lists none. To develop the GUI with its dev server, add `http://localhost:5173`. Example:
 
 ```json
 "allowed_origins": ["http://localhost:5173", "http://192.168.2.10:5173"]

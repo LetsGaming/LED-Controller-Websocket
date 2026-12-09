@@ -15,6 +15,11 @@ developer_config() {
   if [[ -f $repo/GUI/config.json ]]; then sha256sum <"$repo/GUI/config.json"; else echo absent; fi
 }
 
+printf '{\n  "name": "x",\n  "version": "2.0.0",\n  "dependencies": {"version": "9"}\n}\n' >"$work/package.json"
+bash "$repo/deploy/stamp-version.sh" "$version" "$work/package.json"
+grep -q '^  "version": "0.0.0-test",$' "$work/package.json" || fail "gui version is not stamped"
+grep -q '"version": "9"' "$work/package.json" || fail "stamping changed another version"
+
 before=$(developer_config)
 bash "$repo/deploy/build-release.sh" "$version" "$work/out"
 [[ $(developer_config) == "$before" ]] || fail "GUI/config.json changed"
