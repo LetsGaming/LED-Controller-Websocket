@@ -116,3 +116,44 @@ jobs:
           done
           "$client/.venv/bin/python" -c 'import pytz, requests, rpi_ws281x, websockets'
           test ! -e /etc/systemd/system/led-client.service
+
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      # The first update from a published release runs that release's installer, not this one.
+      - name: Update an installed v2.0.0 to this build and roll back
+        shell: bash
+        timeout-minutes: 15
+        run: |
+          releases=$RUNNER_TEMP/releases
+          bash deploy/build-release.sh v9.9.9-ci "$releases/latest/download"
+          server=/opt/led-controller/server
+
+          check() {
+            curl -fsS --retry 30 --retry-delay 1 --retry-connrefused http://localhost:5000/led/strips | grep -q '"data"'
+            systemctl is-active led-server
+            [[ $(cat "$server/VERSION") == "$1" ]]
+          }
+
+          curl -fsSL -o old-install.sh https://github.com/LetsGaming/LED-Controller-Websocket/releases/download/v2.0.0/install.sh
+          sudo bash old-install.sh server --version v2.0.0
+          sudo systemctl start led-server
+          check v2.0.0
+
+          sudo env "LED_RELEASE_BASE=file://$releases" led-update
+          check v9.9.9-ci
+          [[ $(stat -c '%a %U %G' "$server/config.json") == "640 root led" ]]
+          curl -fsS http://localhost:5000/led/effects | grep -q rainbow_cycle
+
+          sudo led-update --rollback
+          check v2.0.0
+
+      - name: Server log
+        if: failure()
+        run: sudo journalctl -u led-server --no-pager
