@@ -21,7 +21,7 @@ Use this project on a trusted LAN only. Never forward port 5000 or 8888 to the i
 
 ## Requirements
 
-- Python 3.11 or newer on the server and on every Pi, with `python3-venv` and `curl`
+- Python 3.11 or newer on the server and on every Pi, with `python3-venv` and `curl`. On a Raspberry Pi this means Raspberry Pi OS Bookworm or newer: Bullseye has Python 3.9, and the installer stops with a message. CI tests Python 3.11. Python 3.13 (Trixie) is untested with this project's pinned LED driver.
 - Linux with systemd on the server and on every Pi
 - Internet access during the install and each update: the installer downloads the release from GitHub and the Python packages with pip
 - Root access (`sudo`). The installer creates `/opt/led-controller`, a systemd unit and, for the server, the user `led`.
@@ -53,10 +53,10 @@ Wire the strip first ([Hardware](Client/readme.md#hardware)). Then run one comma
 
 ```bash
 curl -fLO https://github.com/LetsGaming/LED-Controller-Websocket/releases/latest/download/install.sh
-sudo bash install.sh client --server 192.168.2.10 --leds 150 --name "Living room"
+sudo bash install.sh client --server 192.168.2.10 --leds 150 --name "Living room" --reboot
 ```
 
-Replace the address with the address of your server. All options are optional:
+Replace the address with the address of your server. A fresh Pi needs a reboot after the audio change. Without `--reboot` the installer prints "reboot now: sudo reboot" instead. The `--name` option needs a client release that supports `LED_NAME` (this release or newer). All options are optional:
 
 | Option | Meaning | Allowed values |
 |---|---|---|
