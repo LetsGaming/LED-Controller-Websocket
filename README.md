@@ -28,7 +28,7 @@ You need a computer for the server (any Linux machine or Raspberry Pi) and a Ras
 |---|---|
 | Data (DIN) | pin 12 (GPIO 18) |
 | Ground | pin 6 |
-| 5 V | pin 2, **only for up to 16 LEDs** (Pi Zero W on its 1.2 A supply: 10) |
+| 5 V | pin 2, **only for up to about 30 LEDs** ([when to stay at 16](docs/wiring.md#how-many-leds-can-the-pi-power)) |
 
 Longer strips need their own power supply. The [wiring guide](docs/wiring.md) has the pin layout and shows which parts your strip needs.
 
@@ -64,6 +64,7 @@ Enter your MQTT broker in the server settings. [Home Assistant guide](docs/home-
 | I want to | Read |
 |---|---|
 | Wire a strip, see the pin layout | [Wiring guide](docs/wiring.md) |
+| Know how much power the LEDs draw | [Power draw](docs/power.md) |
 | Change install options or undo the install | [Install guide](docs/install.md) |
 | Use it in Home Assistant | [Home Assistant](docs/home-assistant.md) |
 | Fix a strip that stays dark or flickers | [Troubleshooting](Client/readme.md#troubleshooting) |

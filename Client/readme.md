@@ -105,7 +105,7 @@ Each client needs its own ID. Two clients with the same ID replace each other on
 
 ### power
 
-Optional. The client [estimates the power draw](../docs/home-assistant.md#power-and-energy) from the colours it shows. It uses figures [measured on one setup](../docs/wiring.md#measured-power-draw) (WS2812B on a Pi Zero 2 W), which need no setup. They include the Pi and its power supply. Your strip type, LED density, power supply or Pi model MAY differ. If the numbers are far off, calibrate once with a smart plug that measures power:
+Optional. The client [estimates the power draw](../docs/home-assistant.md#power-and-energy) from the colours it shows. It uses figures [measured on one setup](../docs/power.md) (WS2812B on a Pi Zero 2 W), which need no setup. They include the Pi and its power supply. Your strip type, LED density, power supply or Pi model MAY differ. If the numbers are far off, calibrate once with a smart plug that measures power:
 
 1. Plug the power supply of the strip into the smart plug.
 2. Turn the lights off. Note the watts.

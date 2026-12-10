@@ -155,7 +155,7 @@ HA lets only administrators publish MQTT messages. A dashboard button that runs 
 
 The values are an estimate from the colours on the strip, not a measurement. They count the whole time the client runs, also while the lights are off or the server is unreachable. Time without power on the Pi is not counted, and a power cut can lose the last 5 minutes.
 
-The built-in figures were [measured](wiring.md#measured-power-draw) on a WS2812B strip with a Pi Zero 2 W. Your setup MAY need [calibration](../Client/readme.md#power).
+The built-in figures were [measured](power.md) on a WS2812B strip with a Pi Zero 2 W. Your setup MAY need [calibration](../Client/readme.md#power).
 
 A client older than this feature has no power sensors.
 
