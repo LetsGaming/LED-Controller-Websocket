@@ -2,6 +2,7 @@ import copy
 import random
 import threading
 import time
+from datetime import datetime, timezone
 
 from rpi_ws281x import Adafruit_NeoPixel, Color
 
@@ -32,6 +33,7 @@ from led.animations.standardAnimations import (
 from led.animations.staticAnimations import CustomFill, FillColor, SetWhite
 from led.catalogue import EFFECTS, CatalogueError, validate_args
 from led.power import PowerMeter, PowerModel
+from led.schedule import from_config, validate_changes
 from utils.logger import LOGGER
 from utils.sunset_provider import SunsetProvider
 from utils.utils import clamp_channel
@@ -103,6 +105,10 @@ class LEDController():
         self._memory = {}
         self._color = None
         self._last_event_at = None
+        # None until the first change, so that the config still applies.
+        self._saved_schedule = None
+        self._schedule = None
+        self._provider = None
         self._animation = None
         self.animation_thread = None
         self._meter = PowerMeter(self.strip, PowerModel(strip_config["LED_COUNT"], power_config), 0.0)
@@ -116,16 +122,20 @@ class LEDController():
         self._meter_thread.start()
 
         self.sunset_activation_thread = None
-        if not sunset_config.get("disable_provider", False):
+        # A disabled schedule runs too, so that it can be enabled later. It needs a time zone.
+        if "time_zone" in sunset_config or not sunset_config.get("disable_provider", False):
             self._start_schedule(sunset_config)
         LOGGER.info("Started LED-Controller")
 
     def _start_schedule(self, sunset_config):
         try:
             provider = SunsetProvider(sunset_config, self.set_power, self.get_last_event_at, self.set_last_event_at)
+            schedule = self._saved_schedule or from_config(sunset_config)
+            provider.apply(schedule)
         except Exception:
             LOGGER.exception("Invalid schedule configuration, running without the schedule")
             return
+        self._schedule, self._provider = schedule, provider
         self.sunset_activation_thread = threading.Thread(target=provider.run, daemon=True)
         self.sunset_activation_thread.start()
 
@@ -246,6 +256,18 @@ class LEDController():
                 LOGGER.exception("The power meter failed")
                 return
 
+    def set_schedule(self, changes: object) -> None:
+        changes = validate_changes(changes)
+        with self._lock:
+            if self._provider is None:
+                raise CatalogueError("This strip has no schedule: set a valid time_zone in its config")
+            self._schedule = self._saved_schedule = self._schedule | changes
+            # Marks all past times as done, so that a change never switches the strip at once.
+            self._last_event_at = datetime.now(timezone.utc).isoformat()
+            self._provider.apply(self._schedule)
+            self._save()
+        self._notify()
+
     def get_online_state(self) -> bool:
         with self._lock:
             return self._on
@@ -276,6 +298,7 @@ class LEDController():
                 "memory": copy.deepcopy(self._memory),
                 "color": None if self._color is None else list(self._color),
                 "energy_wh": round(self._meter.energy_wh, 2),
+                "schedule": copy.copy(self._saved_schedule),
             }
 
     def state(self) -> dict:
@@ -289,7 +312,7 @@ class LEDController():
             rgb = [args["red"], args["green"], args["blue"]]
         elif color == "two":
             rgb = [args["from_red"], args["from_green"], args["from_blue"]]
-        return {
+        state = {
             "on": snapshot["on"],
             "brightness": snapshot["brightness"],
             "rgb_color": rgb,
@@ -298,6 +321,9 @@ class LEDController():
             "params": args,
             "power": dict(self._power),
         }
+        if self._schedule is not None:
+            state["schedule"] = dict(self._schedule)
+        return state
 
     def _remembered(self, name: str) -> dict:
         saved = self._memory.get(name) if isinstance(name, str) else None
@@ -362,6 +388,7 @@ class LEDController():
         self._memory = state["memory"]
         self._color = state["color"]
         self._meter.energy_wh = state["energy_wh"]
+        self._saved_schedule = state["schedule"]
         if state["effect"] is not None:
             try:
                 args = {key: value for key, value in state["args"].items() if key not in RETIRED_PARAMS}

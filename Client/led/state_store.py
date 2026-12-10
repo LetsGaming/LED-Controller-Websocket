@@ -1,6 +1,7 @@
 import json
 import os
 
+from led.schedule import is_complete
 from utils.logger import LOGGER
 
 VERSION = 2
@@ -74,6 +75,8 @@ def _parse(data: object) -> dict:
     state["color"] = color if _is_color(color) else None
     energy = data.get("energy_wh")
     state["energy_wh"] = energy if _is_energy(energy) else 0.0
+    schedule = data.get("schedule")
+    state["schedule"] = schedule if is_complete(schedule) else None
     return state
 
 

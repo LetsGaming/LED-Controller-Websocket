@@ -66,7 +66,7 @@ class WebSocketHandlerClient:
         }
 
     def _apply(self, command: object, args: object) -> None:
-        if command not in ("set_power", "set_brightness", "start_effect"):
+        if command not in ("set_power", "set_brightness", "start_effect", "set_schedule"):
             raise _UnknownCommand
         if not isinstance(args, dict):
             raise CatalogueError("Arguments must be an object")
@@ -74,6 +74,8 @@ class WebSocketHandlerClient:
             self.controller.set_power(args.get("on"))
         elif command == "set_brightness":
             self.controller.set_brightness(args.get("brightness"))
+        elif command == "set_schedule":
+            self.controller.set_schedule(args)
         else:
             self.controller.start_effect(args.get("effect"), args.get("params"), args.get("brightness"))
 

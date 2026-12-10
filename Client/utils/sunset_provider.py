@@ -5,10 +5,9 @@ from datetime import date, datetime, timedelta
 import pytz
 import requests
 
+from led.schedule import from_config, parse_time
 from utils.logger import LOGGER
 
-TIME_FORMATS = ("%H:%M", "%H%M", "%I:%M %p")
-SUNSET = "sunset"
 TICK_SECONDS = 60
 REQUEST_TIMEOUT = 10
 CLOCK_TOLERANCE = timedelta(days=1)
@@ -49,10 +48,14 @@ class SunsetProvider:
         self._location = None
         self._sunsets: dict[date, datetime] = {}
 
-        on_time = sunset_config.get("turn_on_time")
-        self._on_at_sunset = isinstance(on_time, str) and on_time.lower() == SUNSET
-        self._on_time = None if self._on_at_sunset else _parse_time(on_time)
-        self._off_time = _parse_time(sunset_config.get("turn_off_time"))
+        self.apply(from_config(sunset_config))
+
+    def apply(self, settings: dict) -> None:
+        self._enabled = settings["enabled"]
+        self._on_at_sunset = settings["on_at_sunset"]
+        self._offset = timedelta(minutes=settings["sunset_offset"])
+        self._on_time = parse_time(settings["on_time"])
+        self._off_time = parse_time(settings["off_time"])
 
     def run(self) -> None:
         while True:
@@ -63,6 +66,8 @@ class SunsetProvider:
             time.sleep(TICK_SECONDS)
 
     def tick(self, now: datetime) -> None:
+        if not self._enabled:
+            return
         event = latest_event(now.astimezone(self._time_zone), self._on_at, self._off_at)
         if event is None:
             return
@@ -78,7 +83,10 @@ class SunsetProvider:
         self._set_last_event_at(moment.isoformat())
 
     def _on_at(self, day: date) -> datetime | None:
-        return self._sunset(day) if self._on_at_sunset else self._local(day, self._on_time)
+        if not self._on_at_sunset:
+            return self._local(day, self._on_time)
+        sunset = self._sunset(day)
+        return None if sunset is None else sunset + self._offset
 
     def _off_at(self, day: date) -> datetime | None:
         return self._local(day, self._off_time)
@@ -110,18 +118,6 @@ class SunsetProvider:
             latitude, longitude = map(float, parts)
             self._location = latitude, longitude
         return self._location
-
-
-def _parse_time(value: str | None):
-    if not value:
-        return None
-    for time_format in TIME_FORMATS:
-        try:
-            return datetime.strptime(value, time_format).time()
-        except (TypeError, ValueError):
-            continue
-    LOGGER.error("Invalid time format: %s", value)
-    return None
 
 
 def _parse_timestamp(value: str | None) -> datetime | None:

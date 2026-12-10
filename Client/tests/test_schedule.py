@@ -5,7 +5,9 @@ import pytest
 import pytz
 import requests
 
-from led.state_store import load
+from led.catalogue import CatalogueError
+from led.schedule import from_config
+from led.state_store import load, save
 from utils.sunset_provider import SunsetProvider, latest_event
 
 ZONE = pytz.timezone("Europe/Berlin")
@@ -294,3 +296,107 @@ def test_bad_config_runs_without_the_schedule(config, make_controller, caplog):
 def test_numeric_time_is_logged_and_skipped(key, caplog):
     Device().provider(CONFIG | {key: 2300})
     assert "Invalid time format: 2300" in caplog.text
+
+
+def settings(**changes):
+    return {"enabled": True, "on_at_sunset": False, "on_time": "18:00", "sunset_offset": 0,
+            "off_time": "23:00"} | changes
+
+
+@pytest.mark.parametrize("offset,expected", [(0, at(16, 55)), (-30, at(16, 25)), (90, at(18, 25))])
+def test_offset_moves_the_sunset_event(offset, expected, monkeypatch):
+    serve(monkeypatch)
+    device = Device()
+    provider = device.provider(SUNSET_CONFIG)
+    provider.apply(settings(on_at_sunset=True, on_time="", sunset_offset=offset, off_time=""))
+    # Yesterday's event is in the past, so mark it as done.
+    device.last_event_at = at(12).isoformat()
+    provider.tick(expected - timedelta(minutes=1))
+    assert device.calls == []
+    provider.tick(expected)
+    assert device.calls == [True]
+
+
+def test_disabled_schedule_switches_nothing():
+    device = Device()
+    provider = device.provider(CONFIG | {"disable_provider": True})
+    provider.tick(at(23, 30))
+    assert device.calls == []
+
+
+@pytest.mark.parametrize("config,expected", [
+    (CONFIG, settings()),
+    (SUNSET_CONFIG, settings(on_at_sunset=True, on_time="")),
+    (CONFIG | {"disable_provider": True, "turn_on_time": "8:00 PM", "turn_off_time": ""},
+     settings(enabled=False, on_time="20:00", off_time="")),
+    (CONFIG | {"turn_on_time": "nonsense", "turn_off_time": None}, settings(on_time="", off_time="")),
+])
+def test_settings_from_the_config(config, expected):
+    assert from_config(config) == expected
+
+
+@pytest.fixture
+def scheduled(make_controller, monkeypatch):
+    monkeypatch.setattr(SunsetProvider, "run", lambda self: None)
+    return lambda config=CONFIG: make_controller(config)
+
+
+def clock(delta):
+    return (datetime.now(ZONE) + delta).strftime("%H:%M")
+
+
+def test_a_change_never_switches_at_once(scheduled):
+    controller = scheduled(CONFIG | {"disable_provider": True})
+    controller.set_schedule({"enabled": True, "on_time": clock(timedelta(hours=-1)), "off_time": ""})
+    controller._provider.tick(datetime.now(ZONE))
+    assert controller.state()["on"] is False
+
+
+def test_the_next_scheduled_time_still_fires(scheduled):
+    controller = scheduled()
+    controller.set_schedule({"on_time": clock(timedelta(hours=1)), "off_time": ""})
+    controller._provider.tick(datetime.now(ZONE) + timedelta(hours=1, minutes=1))
+    assert controller.state()["on"] is True
+
+
+@pytest.mark.parametrize("changes", [
+    None, [], {}, {"nope": 1}, {"enabled": "yes"}, {"on_at_sunset": 1}, {"on_time": "25:00"},
+    {"on_time": "7:00"}, {"off_time": None}, {"sunset_offset": 121}, {"sunset_offset": -121},
+    {"sunset_offset": True}, {"sunset_offset": 1.5}, {"enabled": False, "on_time": "x"},
+])
+def test_bad_changes_change_nothing(scheduled, changes):
+    controller = scheduled()
+    with pytest.raises(CatalogueError):
+        controller.set_schedule(changes)
+    assert controller.state()["schedule"] == settings()
+    assert controller.get_last_event_at() is None
+
+
+def test_saved_schedule_beats_the_config(scheduled, state_path):
+    scheduled().set_schedule({"off_time": "01:30"})
+    assert load(state_path)["schedule"] == settings(off_time="01:30")
+    assert scheduled().state()["schedule"] == settings(off_time="01:30")
+
+
+def test_schedule_is_not_saved_before_the_first_change(scheduled, state_path):
+    scheduled().set_power(True)
+    assert load(state_path)["schedule"] is None
+
+
+@pytest.mark.parametrize("broken", [
+    "x", {}, {"enabled": True}, settings(on_time="99:99"), settings() | {"extra": 1},
+])
+def test_broken_saved_schedule_uses_the_config(broken, scheduled, state_path):
+    save(state_path, {"version": 2, "on": False, "brightness": 90, "effect": None, "args": {},
+                      "last_event_at": None, "memory": {}, "schedule": broken})
+    controller = scheduled()
+    assert controller.state()["schedule"] == settings()
+    assert controller.get_brightness() == 90
+
+
+@pytest.mark.parametrize("config", [{"disable_provider": True}, CONFIG | {"time_zone": "Mars/Base"}])
+def test_without_a_time_zone_there_is_no_schedule(config, scheduled):
+    controller = scheduled(config)
+    assert "schedule" not in controller.state()
+    with pytest.raises(CatalogueError):
+        controller.set_schedule({"enabled": True})

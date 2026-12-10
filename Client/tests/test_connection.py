@@ -258,3 +258,8 @@ def test_change_during_the_retry_wait_is_in_the_next_hello(controller):
 
     run_against(controller, session, retry_seconds=0.5)
     assert [hello["state"]["brightness"] == 11 for hello in hellos] == [False, True]
+
+
+def test_set_schedule_without_a_schedule_is_refused(handler):
+    result = handler.execute(command("set_schedule", {"enabled": True}))
+    assert (result["ok"], result["error"]["code"]) == (False, "invalid_args")
