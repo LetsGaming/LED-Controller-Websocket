@@ -23,10 +23,11 @@ def fill(strip, color):
         strip.setPixelColor(i, color)
 
 
-def test_default_model_uses_typical_ws2812b_figures():
-    model = PowerModel(300)
-    assert model.watts(0) == pytest.approx(1.5)
-    assert model.watts(1) == pytest.approx(91.5)
+def test_default_model_uses_the_measured_figures():
+    model = PowerModel(16)
+    assert model.watts(0) == pytest.approx(1.18)
+    # 16 LEDs at full white added about 2.6 to 2.9 W at the wall.
+    assert model.watts(1) == pytest.approx(4.06)
 
 
 def test_calibration_matches_both_readings():
@@ -46,7 +47,7 @@ def test_calibration_matches_both_readings():
     {"idle_watts": 2, "white_watts": 10**400},
 ])
 def test_bad_calibration_falls_back_to_the_defaults(calibration, caplog):
-    assert PowerModel(300, calibration).watts(1) == pytest.approx(91.5)
+    assert PowerModel(300, calibration).watts(1) == pytest.approx(56.6)
     assert [r for r in caplog.records if r.levelno == logging.ERROR]
 
 
@@ -71,13 +72,13 @@ def test_meter_integrates_and_averages():
     fill(strip, Color(255, 255, 255))
     clock[0] += 1800
     meter.sample()
-    # Half an hour at 1.5 W and half an hour at 91.5 W.
-    assert meter.report() == {"watts": 46.5, "energy_wh": 56.5}
+    # Half an hour at 2.6 W and half an hour at 56.6 W.
+    assert meter.report() == {"watts": 29.6, "energy_wh": 39.6}
 
 
 def test_report_without_a_new_sample_keeps_the_present_draw():
     meter = PowerMeter(make_strip(300), PowerModel(300), 0.0, clock=lambda: 5.0)
-    assert meter.report() == {"watts": 1.5, "energy_wh": 0.0}
+    assert meter.report() == {"watts": 2.6, "energy_wh": 0.0}
 
 
 def test_controller_reports_power(controller):

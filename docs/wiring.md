@@ -2,15 +2,15 @@
 
 Which parts you need depends on how many LEDs you have. A short strip needs three wires and nothing else.
 
-This guide is based on datasheets and Raspberry Pi documentation ([sources](#sources)). This project has not yet tested it on real hardware.
+This guide is based on datasheets, Raspberry Pi documentation ([sources](#sources)) and [our own measurement](#measured-power-draw) of 16 LEDs on a Pi Zero 2 W. The setups with a separate power supply have not been tested on real hardware.
 
 ## Which setup do I need?
 
 | Your strip | Power from | Extra parts | Go to |
 |---|---|---|---|
-| 5 V, **up to 10 LEDs** | the Raspberry Pi | none | [Setup A](#setup-a-up-to-10-leds-three-wires) |
-| 5 V, **11 to 100 LEDs** | its own 5 V supply | recommended: level shifter, resistor, capacitor | [Setup B](#setup-b-more-than-10-leds-separate-power-supply) |
-| 5 V, **more than 100 LEDs** | its own 5 V supply | the same, plus [power injection](#long-strips-power-injection) and fuses | [Setup B](#setup-b-more-than-10-leds-separate-power-supply) |
+| 5 V, **up to 16 LEDs** (see [the limit per Pi](#how-many-leds-can-the-pi-power)) | the Raspberry Pi | none | [Setup A](#setup-a-powered-by-the-pi-three-wires) |
+| 5 V, **17 to 100 LEDs** | its own 5 V supply | recommended: level shifter, resistor, capacitor | [Setup B](#setup-b-separate-power-supply) |
+| 5 V, **more than 100 LEDs** | its own 5 V supply | the same, plus [power injection](#long-strips-power-injection) and fuses | [Setup B](#setup-b-separate-power-supply) |
 | **12 V** (WS2815), any length | its own 12 V supply | recommended: level shifter, resistor, capacitor | [Setup C](#setup-c-12-v-strips-ws2815) |
 
 Supported strips: WS2812B, WS2813, SK6812 **RGB** and WS2815.
@@ -49,7 +49,7 @@ The same 40-pin header is on the Pi Zero W, Zero 2 W, 3 and 4. Pin 1 has a squar
 |---|---|
 | Data (DIN) | **pin 12** (GPIO 18) |
 | Ground (GND) | **pin 6**, or any other GND pin |
-| Power (5 V), only for up to 10 LEDs | **pin 2** or **pin 4** |
+| Power (5 V), only in Setup A | **pin 2** or **pin 4** |
 
 ## The strip: use the input end
 
@@ -59,24 +59,34 @@ Wire colors differ between sellers. Go by the labels printed on the strip, not b
 
 WS2813 and WS2815 strips have a fourth wire, **BI** (backup data). Connect BI of the first pixel to ground.
 
-## Setup A: up to 10 LEDs, three wires
+## Setup A: powered by the Pi, three wires
 
 No power supply, no level shifter, no resistor, no capacitor.
 
 ```text
-  Raspberry Pi                       LED strip (up to 10 LEDs)
+  Raspberry Pi                       LED strip (up to 16 LEDs)
   pin 2   (5 V)      ───────────────  5V
   pin 6   (GND)      ───────────────  GND
   pin 12  (GPIO 18)  ───────────────  DIN
 ```
 
-Keep the data wire short (a few centimeters to about 20 cm). Use the normal power supply of your Pi.
+Keep the data wire short (a few centimeters to about 20 cm).
 
-**Why 10?** One LED can draw 60 mA at full white, so 10 LEDs draw up to 0.6 A. That fits next to the Pi's own needs, even on a Pi Zero. Raspberry Pi publishes no current limit for the 5 V pins, so this number is a cautious calculation. More LEDs may seem to work in dim colors, then crash the Pi the first time they turn white.
+### How many LEDs can the Pi power?
+
+| Your Raspberry Pi | Power supply | LEDs on the 5 V pin |
+|---|---|---|
+| Zero 2 W, 3B, 3B+, 4B | the official one (Zero 2 W: at least 2 A) | up to **16** |
+| Zero W | 2 A or more | up to **16** |
+| Zero W | 1.2 A | up to **10** |
+
+Do not power hungry USB devices (a disk, a modem) from the same Pi.
+
+The table assumes the worst case of 60 mA for each LED at full white: 16 LEDs are then about 1 A. Real strips usually draw less. Ours drew about half of that ([measurement](#measured-power-draw)), but you cannot tell from a product page which kind you get. Raspberry Pi publishes no current limit for the 5 V pins, so the limit of 1 A is a cautious choice. Too many LEDs may seem to work in dim colors, then crash the Pi the first time they turn white.
 
 If the strip flickers or the first LED shows a wrong color, add a [level shifter](#level-shifter).
 
-## Setup B: more than 10 LEDs, separate power supply
+## Setup B: separate power supply
 
 The strip gets its own 5 V supply. The Pi keeps its own USB power supply. They share **only the ground**.
 
@@ -169,6 +179,30 @@ These distances are guidance. The test: set the whole strip to full white. If on
 For the power wires use at least 0.5 mm² (20 AWG) up to 1 m, and 1.5 mm² (16 AWG) or thicker for longer runs or higher currents. With more than about 100 W, put a fuse in each plus wire, close to the supply.
 
 Do not open or wire the mains side of a power supply unless you are qualified to.
+
+## Measured power draw
+
+16 WS2812B LEDs powered by a Pi Zero 2 W, measured at the wall with a smart plug, so the losses of the power supply are included. The values are what the LEDs add on top of the Pi with all LEDs off, at full brightness.
+
+| What the strip shows | Added by 16 LEDs |
+|---|---|
+| White, 100 % | 2.6 W |
+| Sparkle, white | 2.6 W |
+| Yellow, cyan or magenta | 2.4 W |
+| Breathing, white (average) | 1.8 W |
+| Red, green or blue | 1.3 W |
+| Rainbow Cycle | 1.3 W |
+| Theater Chase, white | 1.3 W |
+| Color Wipe, white (average) | 1.4 W |
+| Blink, white (average) | 1.3 W |
+| Fade from red to blue | 1.2 W |
+| Scanner, red | 0.1 W |
+
+The Pi with all 16 LEDs off drew about 1.2 W.
+
+- Full white is about **0.16 W for each LED** at the wall, or roughly 25 to 35 mA at 5 V. The common figure of 60 mA is a safe upper limit, not what this strip draws.
+- The plug measures in steps of about 1.2 W, so we added a constant load and averaged each level over about 3 minutes. Treat the values as accurate to about ±0.5 W.
+- Other strips differ. Measurements by others range from about 30 to 55 mA for each LED at full white.
 
 ## Using another data pin
 

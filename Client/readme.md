@@ -98,7 +98,7 @@ Each client needs its own ID. Two clients with the same ID replace each other on
 
 ### power
 
-Optional. The client [estimates the power draw](../docs/home-assistant.md#power-and-energy) from the colours it shows. It uses typical WS2812B figures, which need no setup. Your strip type, LED density, power supply or Pi model MAY differ. If the numbers are far off, calibrate once with a smart plug that measures power:
+Optional. The client [estimates the power draw](../docs/home-assistant.md#power-and-energy) from the colours it shows. It uses figures [measured on one setup](../docs/wiring.md#measured-power-draw) (WS2812B on a Pi Zero 2 W), which need no setup. They include the Pi and its power supply. Your strip type, LED density, power supply or Pi model MAY differ. If the numbers are far off, calibrate once with a smart plug that measures power:
 
 1. Plug the power supply of the strip into the smart plug.
 2. Turn the lights off. Note the watts.
@@ -114,7 +114,7 @@ Optional. The client [estimates the power draw](../docs/home-assistant.md#power-
 | `idle_watts` | measured watts with the lights off |
 | `white_watts` | measured watts with white at full brightness. Must be more than `idle_watts` |
 
-With these values the estimate covers everything on that plug. Without them it covers the LEDs only. An invalid section is logged and ignored.
+With these values the estimate covers everything on that plug. An invalid section is logged and ignored.
 
 ### sunset_provider
 

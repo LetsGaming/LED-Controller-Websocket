@@ -28,9 +28,9 @@ You need a computer for the server (any Linux machine or Raspberry Pi) and a Ras
 |---|---|
 | Data (DIN) | pin 12 (GPIO 18) |
 | Ground | pin 6 |
-| 5 V | pin 2, **only for up to 10 LEDs** |
+| 5 V | pin 2, **only for up to 16 LEDs** (Pi Zero W on its 1.2 A supply: 10) |
 
-More than 10 LEDs need their own power supply. The [wiring guide](docs/wiring.md) has the pin layout and shows which parts your strip needs.
+Longer strips need their own power supply. The [wiring guide](docs/wiring.md) has the pin layout and shows which parts your strip needs.
 
 ### 2. Install the server
 

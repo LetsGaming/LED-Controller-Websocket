@@ -3,10 +3,11 @@ import time
 
 from utils.logger import LOGGER
 
-# Typical WS2812B figures at 5 V: 1 mA for a dark LED and 20 mA for each channel at full.
-BASE_WATTS = 0.0
+# Measured at the wall with a smart plug: 16 WS2812B LEDs on a Pi Zero 2 W. BASE_WATTS is the Pi and
+# the losses of its supply. The dark LED is the datasheet figure, too small to measure.
+BASE_WATTS = 1.1
 DARK_LED_WATTS = 0.005
-FULL_LED_WATTS = 0.3
+FULL_LED_WATTS = 0.18
 # The load of the White effect at brightness 255, which the white limit holds at 127 per channel.
 WHITE_LOAD = 127 / 255
 MAX_WATTS = 10_000
