@@ -1,4 +1,4 @@
-import type { EffectSpec, Strip, StripResult } from '../types'
+import type { EffectSpec, Schedule, Strip, StripResult } from '../types'
 import { ApiError, request } from './client'
 
 const stripPath = (id: string) => `/led/strips/${encodeURIComponent(id)}`
@@ -30,6 +30,9 @@ export const setBrightness = (id: string, value: number) =>
 
 export const startEffect = (id: string, effect: string, params?: Record<string, unknown>) =>
   one(`${stripPath(id)}/effect`, post({ effect, params }))
+
+export const setSchedule = (id: string, changes: Partial<Schedule>) =>
+  one(`${stripPath(id)}/schedule`, post(changes))
 
 export const allPower = (on: boolean) => all('set_online_state', { online: on })
 export const allBrightness = (value: number) => all('set_brightness', { brightness: value })

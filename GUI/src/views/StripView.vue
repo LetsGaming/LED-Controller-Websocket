@@ -26,6 +26,13 @@
               @commit="brightness"
             />
             <InlineMessage v-if="error?.area === 'brightness'" :text="error.text" />
+            <ScheduleSettings
+              v-if="state?.schedule"
+              :key="revision"
+              :schedule="state.schedule"
+              @change="schedule"
+            />
+            <InlineMessage v-if="error?.area === 'schedule'" :text="error.text" />
           </div>
 
           <fieldset class="led-column led-fieldset" :disabled="!state">
@@ -56,14 +63,15 @@ import InlineMessage from '../components/InlineMessage.vue'
 import LightPanel from '../components/LightPanel.vue'
 import PageHeader from '../components/PageHeader.vue'
 import PowerButton from '../components/PowerButton.vue'
+import ScheduleSettings from '../components/ScheduleSettings.vue'
 import { useRemount } from '../lib/useRemount'
 import { useStateLines } from '../lib/useStateLines'
 import { useViewPolling } from '../lib/useViewPolling'
 import { useStrips } from '../state/strips'
 import { messageFor, strings } from '../strings'
-import type { Strip } from '../types'
+import type { Schedule, Strip } from '../types'
 
-type Area = 'power' | 'brightness' | 'light'
+type Area = 'power' | 'brightness' | 'light' | 'schedule'
 
 const store = useStrips()
 const { serverDown } = store
@@ -96,7 +104,7 @@ useViewPolling(() => {
   void read()
 })
 
-const latest: Record<Area, number> = { power: 0, brightness: 0, light: 0 }
+const latest: Record<Area, number> = { power: 0, brightness: 0, light: 0, schedule: 0 }
 
 // A failure counts as success when a newer command of the same area exists, so it changes nothing.
 async function command(area: Area, send: () => Promise<ApiError | null>): Promise<boolean> {
@@ -111,6 +119,9 @@ async function command(area: Area, send: () => Promise<ApiError | null>): Promis
 const power = (on: boolean) => command('power', () => store.setPower(id, on))
 const brightness = async (value: number) => {
   if (!(await command('brightness', () => store.setBrightness(id, value)))) await remount()
+}
+const schedule = async (changes: Partial<Schedule>) => {
+  if (!(await command('schedule', () => store.setSchedule(id, changes)))) await remount()
 }
 const light = (effect: string, params: Record<string, unknown>) =>
   command('light', () => store.startEffect(id, effect, params))

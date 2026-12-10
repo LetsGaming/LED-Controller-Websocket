@@ -24,6 +24,7 @@ export const apiMock = () => ({
   setPower: vi.fn(),
   setBrightness: vi.fn(),
   startEffect: vi.fn(),
+  setSchedule: vi.fn(),
   allPower: vi.fn(),
   allBrightness: vi.fn(),
   allEffect: vi.fn(),

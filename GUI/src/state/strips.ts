@@ -1,7 +1,7 @@
 import { reactive, ref } from 'vue'
 import { ApiError } from '../api/client'
 import * as api from '../api/strips'
-import type { Strip } from '../types'
+import type { Schedule, Strip } from '../types'
 
 export type Freshness = 'never' | 'fresh' | 'stale' | 'failed'
 
@@ -169,6 +169,7 @@ const store = {
   setBrightness: (id: string, value: number) => command(id, () => api.setBrightness(id, value)),
   startEffect: (id: string, effect: string, params?: Record<string, unknown>) =>
     command(id, () => api.startEffect(id, effect, params)),
+  setSchedule: (id: string, changes: Partial<Schedule>) => command(id, () => api.setSchedule(id, changes)),
   startPolling,
 }
 

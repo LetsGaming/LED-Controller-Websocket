@@ -264,3 +264,43 @@ describe('StripView', () => {
     expect(wrapper.find('.preview.muted').exists()).toBe(true)
   })
 })
+
+describe('StripView schedule', () => {
+  const schedule = { enabled: true, on_at_sunset: false, on_time: '', sunset_offset: 0, off_time: '' }
+
+  beforeEach(() => {
+    vi.resetModules()
+    Object.assign(api, apiMock())
+    api.listEffects.mockResolvedValue(effects)
+  })
+
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  const show = (state: Parameters<typeof strip>[2]) => {
+    api.getStrip.mockResolvedValue(strip('a', 'Desk', state))
+    api.listStrips.mockResolvedValue([strip('a', 'Desk', state)])
+    return open()
+  }
+
+  it('is hidden for a strip without a schedule', async () => {
+    const wrapper = await show({})
+    expect(wrapper.find(`button[aria-label="${strings.schedule}"]`).exists()).toBe(false)
+  })
+
+  it('sends a change to the server', async () => {
+    const wrapper = await show({ schedule })
+    api.setSchedule.mockResolvedValue(strip('a', 'Desk', { schedule: { ...schedule, enabled: false } }))
+    await press(wrapper, strings.schedule)
+    expect(api.setSchedule).toHaveBeenLastCalledWith('a', { enabled: false })
+    expect(button(wrapper, strings.schedule).attributes('aria-pressed')).toBe('false')
+  })
+
+  it('shows why a change failed', async () => {
+    const wrapper = await show({ schedule })
+    api.setSchedule.mockRejectedValue(await failure())
+    await press(wrapper, strings.schedule)
+    expect(wrapper.text()).toContain('The strip did not answer')
+  })
+})
