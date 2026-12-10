@@ -74,3 +74,25 @@ class CustomFill(Animation):
         except Exception:
             LOGGER.exception("Animation custom_fill failed")
             return False
+
+class Ranges(Animation):
+    """Shows each range in its own color, and the rest dark."""
+    def __init__(self, strip, ranges=()):
+        super().__init__(self._ranges)
+        self.strip = strip
+        self.ranges = ranges
+
+    def _ranges(self):
+        try:
+            frame = [0] * self.strip.numPixels()
+            for first, last, red, green, blue in self.ranges:
+                color = Color(*limit_white(self.strip, red, green, blue))
+                # A shorter strip than the one that was painted cuts the range off.
+                for i in range(first - 1, min(last, len(frame))):
+                    frame[i] = color
+            for i, color in enumerate(frame):
+                self.strip.setPixelColor(i, color)
+            self.strip.show()
+        except Exception:
+            LOGGER.exception("Animation ranges failed")
+            return False

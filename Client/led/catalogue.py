@@ -39,6 +39,7 @@ EFFECTS: dict[str, Effect] = {
     effect.name: effect
     for effect in (
         Effect("white", "White", "none"),
+        Effect("ranges", "Ranges", "none"),
         Effect("rainbow_cycle", "Rainbow Cycle", "none", (SPEED,)),
         Effect("rainbow_comet", "Rainbow Comet", "none", (SPEED,)),
         Effect("theater_chase_rainbow", "Theater Chase Rainbow", "none", (CAPPED_SPEED,)),

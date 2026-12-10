@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from rpi_ws281x import Adafruit_NeoPixel, Color
 
-from led import state_store
+from led import ranges, state_store
 from led.animations.customAnimations import (
     Color_Chase,
     Color_Wipe,
@@ -30,7 +30,7 @@ from led.animations.standardAnimations import (
     Random_Bounce,
     Theater_Chase_Rainbow,
 )
-from led.animations.staticAnimations import CustomFill, FillColor, SetWhite
+from led.animations.staticAnimations import CustomFill, FillColor, Ranges, SetWhite
 from led.catalogue import EFFECTS, CatalogueError, validate_args
 from led.power import PowerMeter, PowerModel
 from led.schedule import from_config, validate_changes
@@ -52,6 +52,7 @@ RETIRED_PARAMS = frozenset(
 
 EFFECT_CLASSES: dict[str, type] = {
     "white": SetWhite,
+    "ranges": Ranges,
     "custom_color": FillColor,
     "custom_fill": CustomFill,
     "rainbow_cycle": Rainbow_Cycle,
@@ -74,7 +75,7 @@ EFFECT_CLASSES: dict[str, type] = {
 }
 
 # These draw once, so a brightness change must redraw them to keep the white limit.
-STATIC_EFFECTS = frozenset({"white", "custom_color", "custom_fill"})
+STATIC_EFFECTS = frozenset({"white", "custom_color", "custom_fill", "ranges"})
 
 
 def _color_keys(name: object) -> tuple:
@@ -104,6 +105,7 @@ class LEDController():
         self._args = {}
         self._memory = {}
         self._color = None
+        self._ranges = []
         self._last_event_at = None
         # None until the first change, so that the config still applies.
         self._saved_schedule = None
@@ -191,6 +193,25 @@ class LEDController():
                 self._color = [MAX_BRIGHTNESS] * 3
             elif any(key in given for key in keys):
                 self._color = [complete[key] for key in keys]
+            self._on = True
+            self._save()
+        self._notify()
+
+    def set_range(self, command: object) -> None:
+        command = ranges.validate(command, self.strip_config["LED_COUNT"])
+        with self._lock:
+            before = [] if command["clear"] else self._ranges
+            painted = ranges.paint(before, command["first"], command["last"], command["color"])
+            if len(painted) > ranges.MAX_RANGES:
+                raise CatalogueError(f"A strip holds at most {ranges.MAX_RANGES} separate ranges")
+            self._ranges = painted
+            # A still picture is drawn over without clearing first, so the strip does not flash dark.
+            if self._on and self._effect in STATIC_EFFECTS and self.animation_thread is not None:
+                self.animation_thread.join()
+            else:
+                self._stop_animation()
+            self._start_animation("ranges", {})
+            self._effect, self._args = "ranges", {}
             self._on = True
             self._save()
         self._notify()
@@ -300,6 +321,7 @@ class LEDController():
                 "last_event_at": self._last_event_at,
                 "memory": copy.deepcopy(self._memory),
                 "color": None if self._color is None else list(self._color),
+                "ranges": copy.deepcopy(self._ranges),
                 "energy_wh": round(self._meter.energy_wh, 2),
                 "schedule": copy.copy(self._saved_schedule),
             }
@@ -366,7 +388,8 @@ class LEDController():
             self.strip.show()
 
     def _start_animation(self, name: str, args: dict):
-        animation = EFFECT_CLASSES[name](self.strip, **args)
+        extra = {"ranges": copy.deepcopy(self._ranges)} if name == "ranges" else {}
+        animation = EFFECT_CLASSES[name](self.strip, **args, **extra)
         thread = threading.Thread(target=animation.start, daemon=True)
         thread.start()
         # Only a started thread can be joined.
@@ -390,6 +413,7 @@ class LEDController():
         self.strip.setBrightness(self._brightness)
         self._memory = state["memory"]
         self._color = state["color"]
+        self._ranges = state["ranges"]
         self._meter.energy_wh = state["energy_wh"]
         self._saved_schedule = state["schedule"]
         if state["effect"] is not None:

@@ -17,6 +17,7 @@ STATE = {
     "color": None,
     "energy_wh": 0.0,
     "schedule": None,
+    "ranges": [],
 }
 
 
@@ -84,6 +85,7 @@ def test_legacy_file_is_converted(path):
         "color": None,
         "energy_wh": 0.0,
         "schedule": None,
+        "ranges": [],
     }
 
 

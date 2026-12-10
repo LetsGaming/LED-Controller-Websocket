@@ -1,6 +1,7 @@
 import json
 import os
 
+from led import ranges
 from led.schedule import is_complete
 from utils.logger import LOGGER
 
@@ -77,6 +78,8 @@ def _parse(data: object) -> dict:
     state["energy_wh"] = energy if _is_energy(energy) else 0.0
     schedule = data.get("schedule")
     state["schedule"] = schedule if is_complete(schedule) else None
+    painted = data.get("ranges")
+    state["ranges"] = painted if ranges.is_valid(painted) else []
     return state
 
 

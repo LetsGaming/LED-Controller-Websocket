@@ -52,11 +52,11 @@ def test_rejects(effect, args):
 
 
 def test_has_all_effects():
-    assert len(EFFECTS) == 20 and "random_bounce" in EFFECTS
+    assert len(EFFECTS) == 21 and "random_bounce" in EFFECTS
     assert all(name == effect.name for name, effect in EFFECTS.items())
 
 
-STILL = {"white", "custom_color", "custom_fill"}
+STILL = {"white", "custom_color", "custom_fill", "ranges"}
 # Their normal pace is their fastest.
 CAPPED = {"strobe", "theater_chase", "theater_chase_rainbow"}
 
