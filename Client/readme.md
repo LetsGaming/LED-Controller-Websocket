@@ -96,6 +96,26 @@ All keys are required.
 
 Each client needs its own ID. Two clients with the same ID replace each other on the server. The generated ID stays the same after a reboot. An invalid `strip_id` stops the client at start with a "Fatal error" log entry.
 
+### power
+
+Optional. The client [estimates the power draw](../docs/home-assistant.md#power-and-energy) from the colours it shows. It uses typical WS2812B figures, which need no setup. Your strip type, LED density, power supply or Pi model MAY differ. If the numbers are far off, calibrate once with a smart plug that measures power:
+
+1. Plug the power supply of the strip into the smart plug.
+2. Turn the lights off. Note the watts.
+3. Select `White` (in Home Assistant: effect `off`, colour white) at full brightness. Note the watts.
+4. Add both numbers to `config.json` and restart with `sudo systemctl restart led-client`.
+
+```json
+"power": {"idle_watts": 2.1, "white_watts": 21.4}
+```
+
+| Key | Meaning |
+|---|---|
+| `idle_watts` | measured watts with the lights off |
+| `white_watts` | measured watts with white at full brightness. Must be more than `idle_watts` |
+
+With these values the estimate covers everything on that plug. Without them it covers the LEDs only. An invalid section is logged and ignored.
+
 ### sunset_provider
 
 The section is required. The schedule turns the strip on and off at the given times.

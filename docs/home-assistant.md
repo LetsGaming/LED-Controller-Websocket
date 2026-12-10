@@ -1,6 +1,6 @@
 # Home Assistant
 
-The server can publish each connected strip to Home Assistant (HA) over MQTT. HA creates one device for each strip, with one RGB light and four sliders. The web GUI continues to work.
+The server can publish each connected strip to Home Assistant (HA) over MQTT. HA creates one device for each strip, with one RGB light, four sliders and two power sensors. The web GUI continues to work.
 
 ## Requirements
 
@@ -99,6 +99,19 @@ For one control for all strips, create a light group in HA.
 
 A strip shows `unavailable` if it is not connected to the server, or if the server is not connected to the broker.
 
+## Power and energy
+
+| Sensor | Meaning |
+|---|---|
+| `Power` | Estimated draw in W, averaged over the last 30 seconds |
+| `Energy` | Estimated total in kWh. Add it to the Energy dashboard of HA as an individual device |
+
+The values are an estimate from the colours on the strip, not a measurement. They count the whole time the client runs, also while the lights are off or the server is unreachable. Time without power on the Pi is not counted, and a power cut can lose the last 5 minutes.
+
+The built-in figures are typical for WS2812B strips. Your setup MAY need [calibration](../Client/readme.md#power).
+
+A client older than this feature has no power sensors.
+
 ## Remove a strip
 
 The server publishes only connected strips, and the broker keeps what it published. A retired strip stays in HA until you clear it. Disconnect the strip first. The server refuses to clear a connected strip, because it would publish itself again. "removed" in the reply means the clear messages were handed to the MQTT client. With the broker down they are queued, not confirmed. This is untested with a real HA.
@@ -119,6 +132,7 @@ By hand:
    mosquitto_pub -h <broker> -u <user> -P <password> -r -n -t ledctl/<id>/availability
    mosquitto_pub -h <broker> -u <user> -P <password> -r -n -t ledctl/<id>/state
    mosquitto_pub -h <broker> -u <user> -P <password> -r -n -t ledctl/<id>/params
+   mosquitto_pub -h <broker> -u <user> -P <password> -r -n -t ledctl/<id>/power
    ```
 
    `ledctl` and `homeassistant` are your `base_topic` and `discovery_prefix`.

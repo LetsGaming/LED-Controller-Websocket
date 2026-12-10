@@ -25,7 +25,7 @@ There is no authentication. See the security section of the [README](../README.m
 - `brightness` of the effect route is optional. If you omit it, the brightness does not change.
 - Brightness and effect commands turn on a strip that is off.
 - The server waits up to 5 seconds for the reply of a strip.
-- `DELETE /led/strips/<id>/home-assistant` clears the retained MQTT topics of a retired strip (discovery, availability, state and params). "removed" means the clear messages were handed to the MQTT client. With the broker down they are queued, not confirmed. It works for an ID that is not connected, also one that was never published. See [Home Assistant](home-assistant.md#remove-a-strip).
+- `DELETE /led/strips/<id>/home-assistant` clears the retained MQTT topics of a retired strip (discovery, availability, state, params and power). "removed" means the clear messages were handed to the MQTT client. With the broker down they are queued, not confirmed. It works for an ID that is not connected, also one that was never published. See [Home Assistant](home-assistant.md#remove-a-strip).
 
 ```bash
 curl -X POST http://localhost:5000/led/all/blink \
@@ -43,7 +43,8 @@ curl -X POST http://localhost:5000/led/all/blink \
     "brightness": 128,
     "rgb_color": [255, 147, 41],
     "effect": "blink",
-    "params": {"red": 255, "green": 147, "blue": 41, "speed": 50}
+    "params": {"red": 255, "green": 147, "blue": 41, "speed": 50},
+    "power": {"watts": 12.4, "energy_wh": 318.57}
   }
 }
 ```
@@ -52,6 +53,7 @@ curl -X POST http://localhost:5000/led/all/blink \
 - `effect` is `null` for `custom_color` and `white` (they are plain colours), and before any effect was set.
 - `rgb_color` is the colour of a one-colour effect, the `from` colour of `fade`, white for `white`, else `null`.
 - `params` are the full arguments of the current effect.
+- `power` is the [estimated](home-assistant.md#power-and-energy) draw in W, and the energy counted so far in Wh. It updates every 30 seconds. Older clients do not send it.
 
 `Result` is `{"id": str, "name": str, "ok": bool, "error": null | {"code": str, "message": str}}`, one for each connected strip.
 
