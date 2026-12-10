@@ -26,13 +26,6 @@
               @commit="brightness"
             />
             <InlineMessage v-if="error?.area === 'brightness'" :text="error.text" />
-            <ScheduleSettings
-              v-if="state?.schedule"
-              :key="revision"
-              :schedule="state.schedule"
-              @change="schedule"
-            />
-            <InlineMessage v-if="error?.area === 'schedule'" :text="error.text" />
           </div>
 
           <fieldset class="led-column led-fieldset" :disabled="!state">
@@ -46,6 +39,11 @@
               <InlineMessage v-if="error?.area === 'light'" :text="error.text" />
             </LightPanel>
           </fieldset>
+
+          <div v-if="state?.schedule" class="led-column">
+            <ScheduleSettings :key="revision" :schedule="state.schedule" @change="schedule" />
+            <InlineMessage v-if="error?.area === 'schedule'" :text="error.text" />
+          </div>
         </div>
       </div>
     </ion-content>
