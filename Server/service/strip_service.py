@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 
 from api.catalogue import CHANNEL_MAX, EFFECTS, CatalogueError, validate_given
+from api.ranges import validate_range
 from api.schedule import validate_changes
 from utils.logger import LOGGER
 from websocket.strip_hub import StripError, StripHub, StripTimeout, UnknownStrip
@@ -71,6 +72,9 @@ class StripService:
 
     def set_schedule(self, strip_id: str, changes: dict) -> dict:
         return self._hub.send(strip_id, "set_schedule", validate_changes(changes))
+
+    def set_range(self, strip_id: str, command: dict) -> dict:
+        return self._hub.send(strip_id, "set_range", validate_range(command))
 
     def effects(self) -> Dicts:
         return [asdict(effect) for effect in EFFECTS.values()]

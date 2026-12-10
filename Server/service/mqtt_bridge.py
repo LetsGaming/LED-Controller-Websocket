@@ -22,8 +22,8 @@ from websocket.strip_hub import StripHub
 
 ONLINE = "online"
 OFFLINE = "offline"
-# A command to an unresponsive strip takes seconds, and older ones are stale by then.
-MAX_PENDING_COMMANDS = 5
+# Enough for automations that paint many ranges at once. A disconnect drops them all.
+MAX_PENDING_COMMANDS = 100
 MAX_LOGGED_ERROR = 200
 MAX_FORGOTTEN = 1000
 

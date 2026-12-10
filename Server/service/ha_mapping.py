@@ -27,6 +27,7 @@ EFFECT_NAMES = {
     "rainbow_cycle": "Rainbow: Cycle",
     "theater_chase_rainbow": "Rainbow: Theater Chase",
     "custom_fill": "Static: Partial Fill",
+    "ranges": "Static: Ranges",
 }
 HA_EFFECTS = {label: name for name, label in EFFECT_NAMES.items()}
 # The channels that a single picked colour sets. Effects of other colour kinds cannot be recoloured.
@@ -91,7 +92,8 @@ def discovery_payload(strip: dict, base_topic: str, version: str) -> dict:
     if "schedule" in strip["state"]:
         schedule = _schedule_controls(unique_id, topic, light["availability"])
     return {
-        "device": {"identifiers": [unique_id], "name": strip["name"] or strip["id"]},
+        # The blueprint lists the strips by this manufacturer.
+        "device": {"identifiers": [unique_id], "name": strip["name"] or strip["id"], "manufacturer": "LED Controller"},
         "origin": {"name": "LED Controller", "sw_version": version},
         "components": {"light": light, **sliders, **sensors, **schedule},
     }
@@ -216,6 +218,8 @@ def command_call(command: object, state: dict) -> tuple[str, tuple]:
         raise CatalogueError("A command must be an object with state ON or OFF")
     if command["state"] == "OFF":
         return "set_power", (False,)
+    if "range" in command:
+        return "set_range", (command["range"],)
     if "schedule" in command:
         return "set_schedule", (command["schedule"],)
     if "param" in command:

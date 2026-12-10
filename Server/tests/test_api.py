@@ -548,3 +548,20 @@ def test_bad_schedule_changes_are_not_sent(client, hub, body):
     response = client.post("/led/strips/a/schedule", json=body)
     assert (response.status_code, response.get_json()["error"]["code"]) == (400, "invalid_args")
     assert hub.sent == []
+
+
+def test_range_is_forwarded(client, hub):
+    response = client.post("/led/strips/a/range", json={"first": 1, "last": 5, "color": [255, 0, 0]})
+    assert response.status_code == 200
+    assert hub.sent == [("a", "set_range", {"first": 1, "last": 5, "color": [255, 0, 0], "clear": False})]
+
+
+@pytest.mark.parametrize("body", [
+    {}, {"first": 0, "last": 5, "color": [1, 2, 3]}, {"first": 5, "last": 4, "color": [1, 2, 3]},
+    {"first": 1, "last": 10001, "color": [1, 2, 3]}, {"first": 1, "last": 2, "color": [1, 2]},
+    {"first": 1, "last": 2, "color": [1, 2, 3], "clear": 1}, {"first": 1, "last": 2, "color": [1, 2, 3], "x": 1},
+])
+def test_bad_range_is_not_sent(client, hub, body):
+    response = client.post("/led/strips/a/range", json=body)
+    assert (response.status_code, response.get_json()["error"]["code"]) == (400, "invalid_args")
+    assert hub.sent == []

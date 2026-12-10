@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from service import mqtt_bridge
 from service.mqtt_bridge import BridgeDisabled, MqttBridge, MqttSettings, StripConnected
 from websocket.strip_hub import StripTimeout, UnknownStrip
 
@@ -304,7 +305,8 @@ def set_brightness(setup, *values):
         receive(setup.client, "ledctl/a/set", json.dumps({"state": "ON", "brightness": value}).encode())
 
 
-def test_backlog_keeps_only_the_newest_commands(setup, caplog):
+def test_backlog_keeps_only_the_newest_commands(setup, caplog, monkeypatch):
+    monkeypatch.setattr(mqtt_bridge, "MAX_PENDING_COMMANDS", 5)
     release = block(setup, "a")
     set_brightness(setup, *range(1, 10))
     release.set()
@@ -433,3 +435,13 @@ def test_schedule_is_published_retained(setup):
 
     topic, payload, retain = setup.client.published[-1]
     assert (topic, json.loads(payload), retain) == ("ledctl/a/schedule", schedule, True)
+
+
+def test_twenty_commands_at_once_all_arrive_in_order(setup):
+    release = threading.Event()
+    setup.service.behaviour["a"] = lambda: release.wait(2)
+    for brightness in range(1, 21):
+        receive(setup.client, "ledctl/a/set", json.dumps({"state": "ON", "brightness": brightness}).encode())
+    release.set()
+    wait_for(lambda: len(setup.service.calls) == 20)
+    assert [call[2] for call in setup.service.calls] == list(range(1, 21))

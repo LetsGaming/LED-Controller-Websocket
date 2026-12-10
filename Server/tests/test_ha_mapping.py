@@ -58,7 +58,7 @@ def test_topic_id():
 
 def test_discovery_payload():
     payload = discovery_payload({"id": "x-0", "name": "", "state": SOLID}, "ledctl", "1.2.3")
-    assert payload["device"] == {"identifiers": ["ledctl_x-0"], "name": "x-0"}
+    assert payload["device"] == {"identifiers": ["ledctl_x-0"], "name": "x-0", "manufacturer": "LED Controller"}
     assert payload["origin"]["name"]
     light = payload["components"]["light"]
     effects = light.pop("effect_list")
@@ -216,3 +216,8 @@ def test_discovery_has_schedule_controls_only_for_a_strip_with_a_schedule():
 def test_schedule_command():
     changes = {"on_time": ""}
     assert command_call({"state": "ON", "schedule": changes}, SOLID) == ("set_schedule", (changes,))
+
+
+def test_range_command():
+    painted = {"first": 1, "last": 5, "color": [255, 0, 0]}
+    assert command_call({"state": "ON", "range": painted}, SOLID) == ("set_range", (painted,))
