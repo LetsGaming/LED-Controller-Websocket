@@ -23,4 +23,7 @@ def test_commands_over_http_and_state_survives_a_client_restart(stack):
 
     stack.restart_client()
 
-    assert stack.request("GET", path)["data"] == before
+    after = stack.request("GET", path)["data"]
+    # Live readings, which depend on the moment of the sample.
+    assert after["state"].pop("power").keys() == before["state"].pop("power").keys()
+    assert after == before

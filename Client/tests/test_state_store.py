@@ -15,6 +15,7 @@ STATE = {
     "last_event_at": None,
     "memory": {},
     "color": None,
+    "energy_wh": 0.0,
 }
 
 
@@ -80,6 +81,7 @@ def test_legacy_file_is_converted(path):
         "version": 2, "on": True, "brightness": 90,
         "effect": "rainbow_cycle", "args": {}, "last_event_at": None, "memory": {},
         "color": None,
+        "energy_wh": 0.0,
     }
 
 

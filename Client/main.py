@@ -2,6 +2,7 @@ import os
 import json
 import asyncio
 import argparse
+import signal
 import socket
 import sys
 from led.controller import LEDController
@@ -32,10 +33,13 @@ async def main(name=None):
     sunset_config = config["sunset_provider"]
     wbs_config = config["websocket"]
     strip_id = get_strip_id(strip_config["LED_CHANNEL"], wbs_config.get("strip_id"))
-    led_controller = LEDController(strip_config, sunset_config, SAVE_PATH)
+    led_controller = LEDController(strip_config, sunset_config, SAVE_PATH, config.get("power"))
     uri = f"ws://{wbs_config['server_address']}:{wbs_config['server_port']}"
     wbs_handler = WebSocketHandlerClient(strip_id, name or socket.gethostname(), uri, led_controller)
-    await wbs_handler.run()
+    try:
+        await wbs_handler.run()
+    finally:
+        led_controller.close()
 
 # Run the main function if this script is executed directly
 if __name__ == "__main__":
@@ -43,6 +47,8 @@ if __name__ == "__main__":
     parser.add_argument("--name", help="Specify a name for the WebSocket handler")
 
     args = parser.parse_args()
+    # systemd stops the service with SIGTERM. Exiting this way saves the counted energy.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 
     # Create an event loop and run the main coroutine, passing the 'name' argument
     try:

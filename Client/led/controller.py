@@ -1,4 +1,5 @@
 import copy
+import random
 import threading
 import time
 
@@ -30,11 +31,15 @@ from led.animations.standardAnimations import (
 )
 from led.animations.staticAnimations import CustomFill, FillColor, SetWhite
 from led.catalogue import EFFECTS, CatalogueError, validate_args
+from led.power import PowerMeter, PowerModel
 from utils.logger import LOGGER
 from utils.sunset_provider import SunsetProvider
 from utils.utils import clamp_channel
 
 MAX_BRIGHTNESS = 255
+REPORT_SECONDS = 30
+# Rare, to spare the SD card. A power cut loses at most this much counted energy.
+ENERGY_SAVE_SECONDS = 300
 DEFAULT_EFFECT = "custom_color"
 # The arguments that hold the picked colour, by the colour kind of an effect.
 COLOR_KEYS = {"one": ("red", "green", "blue"), "two": ("from_red", "from_green", "from_blue")}
@@ -81,7 +86,7 @@ def _check_brightness(value: object) -> None:
 
 
 class LEDController():
-    def __init__(self, strip_config, sunset_config, state_path: str):
+    def __init__(self, strip_config, sunset_config, state_path: str, power_config=None):
         strip_config = {**strip_config, "LED_BRIGHTNESS": clamp_channel(strip_config["LED_BRIGHTNESS"])}
         self.strip_config = strip_config
         self.state_path = state_path
@@ -100,10 +105,15 @@ class LEDController():
         self._last_event_at = None
         self._animation = None
         self.animation_thread = None
+        self._meter = PowerMeter(self.strip, PowerModel(strip_config["LED_COUNT"], power_config), 0.0)
 
         # Start with a startup animation and then clearing the strip
         self.run_startup_animation(self.strip_config["LED_BRIGHTNESS"])
         self._restore()
+        self._power = self._meter.report()
+        self._closed = threading.Event()
+        self._meter_thread = threading.Thread(target=self._run_meter, daemon=True)
+        self._meter_thread.start()
 
         self.sunset_activation_thread = None
         if not sunset_config.get("disable_provider", False):
@@ -205,6 +215,37 @@ class LEDController():
             self._save()
         self._notify()
 
+    def close(self) -> None:
+        """Saves the counted energy. The strip keeps showing its last frame."""
+        self._closed.set()
+        self._meter_thread.join()
+        with self._lock:
+            self._meter.sample()
+            # An animation that draws while the process exits can crash the driver.
+            if self._animation is not None:
+                self._animation.stopAnimation = True
+                self.animation_thread.join()
+            self._save()
+
+    def _run_meter(self):
+        report_at = time.monotonic() + REPORT_SECONDS
+        save_at = time.monotonic() + ENERGY_SAVE_SECONDS
+        # Random intervals, so that a blinking effect is not always sampled in the same phase.
+        while not self._closed.wait(random.uniform(0.1, 0.3)):
+            try:
+                self._meter.sample()
+                if time.monotonic() >= report_at:
+                    report_at += REPORT_SECONDS
+                    self._power = self._meter.report()
+                    self._notify()
+                if time.monotonic() >= save_at:
+                    save_at += ENERGY_SAVE_SECONDS
+                    with self._lock:
+                        self._save()
+            except Exception:
+                LOGGER.exception("The power meter failed")
+                return
+
     def get_online_state(self) -> bool:
         with self._lock:
             return self._on
@@ -234,6 +275,7 @@ class LEDController():
                 "last_event_at": self._last_event_at,
                 "memory": copy.deepcopy(self._memory),
                 "color": None if self._color is None else list(self._color),
+                "energy_wh": round(self._meter.energy_wh, 2),
             }
 
     def state(self) -> dict:
@@ -254,6 +296,7 @@ class LEDController():
             # These two are plain colours, not effects, to the outside.
             "effect": None if effect in ("white", DEFAULT_EFFECT) else effect,
             "params": args,
+            "power": dict(self._power),
         }
 
     def _remembered(self, name: str) -> dict:
@@ -318,6 +361,7 @@ class LEDController():
         self.strip.setBrightness(self._brightness)
         self._memory = state["memory"]
         self._color = state["color"]
+        self._meter.energy_wh = state["energy_wh"]
         if state["effect"] is not None:
             try:
                 args = {key: value for key, value in state["args"].items() if key not in RETIRED_PARAMS}

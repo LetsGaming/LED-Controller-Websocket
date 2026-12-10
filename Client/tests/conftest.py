@@ -58,3 +58,4 @@ def make_controller(strip_config, state_path, monkeypatch):
     for controller in controllers:
         controller.on_change = None
         controller.set_power(False)
+        controller.close()

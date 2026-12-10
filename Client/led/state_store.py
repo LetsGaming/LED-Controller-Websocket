@@ -1,4 +1,5 @@
 import json
+import math
 import os
 
 from utils.logger import LOGGER
@@ -70,6 +71,8 @@ def _parse(data: object) -> dict:
     state["memory"] = memory if isinstance(memory, dict) else {}
     color = data.get("color")
     state["color"] = color if _is_color(color) else None
+    energy = data.get("energy_wh")
+    state["energy_wh"] = energy if _is_energy(energy) else 0.0
     return state
 
 
@@ -86,6 +89,10 @@ def _from_legacy(data: dict) -> dict:
         "args": {} if data.get("args") is None else data["args"],
         "last_event_at": None,
     }
+
+
+def _is_energy(value: object) -> bool:
+    return type(value) in (int, float) and math.isfinite(value) and value >= 0
 
 
 def _is_color(value: object) -> bool:

@@ -197,7 +197,9 @@ def test_failed_turn_on_leaves_the_strip_off(controller, monkeypatch, command):
 ])
 def test_wire_state(controller, effect, rgb, reported):
     controller.start_effect(effect, None)
-    assert controller.state() == {
+    state = controller.state()
+    assert state.pop("power").keys() == {"watts", "energy_wh"}
+    assert state == {
         "on": True,
         "brightness": 200,
         "rgb_color": rgb,
@@ -207,7 +209,9 @@ def test_wire_state(controller, effect, rgb, reported):
 
 
 def test_wire_state_of_a_fresh_strip(controller):
-    assert controller.state() == {"on": False, "brightness": 200, "rgb_color": None, "effect": None, "params": {}}
+    state = controller.state()
+    del state["power"]
+    assert state == {"on": False, "brightness": 200, "rgb_color": None, "effect": None, "params": {}}
 
 
 @pytest.mark.parametrize("value", ["100", 1.5, True, None, -1, 256])
