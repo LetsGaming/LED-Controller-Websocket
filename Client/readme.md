@@ -120,9 +120,11 @@ With these values the estimate covers everything on that plug. Without them it c
 
 The section is required. The schedule turns the strip on and off at the given times.
 
+These are the first values. You can change the schedule in the web app and in Home Assistant, including an offset from sunset. After the first change there, the saved settings win, and later edits of the on and off keys here have no effect. `time_zone`, `use_static` and `static_location` are always read from here.
+
 | Key | Template | Meaning |
 |---|---|---|
-| `disable_provider` | `false` | `true` turns the schedule off; the other keys are then not read |
+| `disable_provider` | `false` | `true` starts with the schedule off. With a `time_zone` you can still turn it on later |
 | `time_zone` | `Europe/Berlin` | time zone name for all times |
 | `use_static` | `false` | `true` uses `static_location` for the sunset time |
 | `static_location` | `["lat", "long"]` | latitude and longitude, for example `["52.52", "13.40"]` |

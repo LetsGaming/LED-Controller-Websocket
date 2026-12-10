@@ -9,6 +9,12 @@ cd LED-Controller-Websocket
 
 All commands below start in this folder. Folder names are case sensitive on Linux.
 
+## Scope
+
+Read this before you add a feature. The web GUI controls strips, and its only automation is the basic on and off schedule. That scope is final.
+
+All other automation belongs in Home Assistant. Do not add scheduling, rules, scenes or triggers to the GUI, the server or the client. If an automation cannot be built in HA because the integration lacks something, extend the integration so that HA can do it. Pull requests that duplicate HA functionality are closed.
+
 ## Server
 
 ```bash

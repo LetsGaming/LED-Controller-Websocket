@@ -9,8 +9,14 @@ Control addressable LED strips (WS2812B and other WS281x) from your phone, your 
 - **Web app** for color, brightness and 18 animated effects, each with a live preview
 - **Several strips**, controlled one by one or all at once
 - **Home Assistant**: each strip shows up by itself as a light with effects (MQTT discovery)
-- **Schedule**: on at sunset, off at a time you set
+- **Schedule**: on at a time or around sunset, off at a time you set. Editable in the web app and Home Assistant
 - **One-command setup**, from a fresh Raspberry Pi OS to a running strip
+
+## Scope: automation belongs in Home Assistant
+
+The web app is for controlling your strips. It has one basic schedule (on and off, once a day) on purpose, and it will not get more automation than that.
+
+Everything smarter belongs in [Home Assistant](docs/home-assistant.md): a different effect each evening, weekdays, scenes, sensors, notifications. This project does not duplicate what Home Assistant already does. Please do not open issues or pull requests for such features. Do open one if an automation needs something that the Home Assistant integration does not offer yet.
 
 ## Quick start
 

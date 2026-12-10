@@ -13,6 +13,7 @@ There is no authentication. See the security section of the [README](../README.m
 | `POST /led/strips/<id>/power` | `{"on": bool}` | 200 `{"data": Strip}` |
 | `POST /led/strips/<id>/brightness` | `{"brightness": 0..255}` | 200 `{"data": Strip}` |
 | `POST /led/strips/<id>/effect` | `{"effect": str, "params": {}, "brightness": 0..255}` | 200 `{"data": Strip}` |
+| `POST /led/strips/<id>/schedule` | any of the [schedule](#objects) settings | 200 `{"data": Strip}` |
 | `DELETE /led/strips/<id>/home-assistant` | | 200 `{"data": {"removed": true}}` |
 | `GET /led/effects` | | 200 `{"data": [Effect]}` |
 | `POST /led/all/set_online_state` | `{"online": bool}` | 200 `{"results": [Result]}` |
@@ -25,7 +26,7 @@ There is no authentication. See the security section of the [README](../README.m
 - `brightness` of the effect route is optional. If you omit it, the brightness does not change.
 - Brightness and effect commands turn on a strip that is off.
 - The server waits up to 5 seconds for the reply of a strip.
-- `DELETE /led/strips/<id>/home-assistant` clears the retained MQTT topics of a retired strip (discovery, availability, state, params and power). "removed" means the clear messages were handed to the MQTT client. With the broker down they are queued, not confirmed. It works for an ID that is not connected, also one that was never published. See [Home Assistant](home-assistant.md#remove-a-strip).
+- `DELETE /led/strips/<id>/home-assistant` clears the retained MQTT topics of a retired strip (discovery, availability, state, params, power and schedule). "removed" means the clear messages were handed to the MQTT client. With the broker down they are queued, not confirmed. It works for an ID that is not connected, also one that was never published. See [Home Assistant](home-assistant.md#remove-a-strip).
 
 ```bash
 curl -X POST http://localhost:5000/led/all/blink \
@@ -44,7 +45,8 @@ curl -X POST http://localhost:5000/led/all/blink \
     "rgb_color": [255, 147, 41],
     "effect": "blink",
     "params": {"red": 255, "green": 147, "blue": 41, "speed": 50},
-    "power": {"watts": 12.4, "energy_wh": 318.57}
+    "power": {"watts": 12.4, "energy_wh": 318.57},
+    "schedule": {"enabled": true, "on_at_sunset": true, "on_time": "", "sunset_offset": -30, "off_time": "23:00"}
   }
 }
 ```
@@ -54,6 +56,7 @@ curl -X POST http://localhost:5000/led/all/blink \
 - `rgb_color` is the colour of a one-colour effect, the `from` colour of `fade`, white for `white`, else `null`.
 - `params` are the full arguments of the current effect.
 - `power` is the [estimated](home-assistant.md#power-and-energy) draw in W, and the energy counted so far in Wh. It updates every 30 seconds. Older clients do not send it.
+- `schedule` is the basic schedule of the strip. Times are `HH:MM`, and `""` means never. `sunset_offset` is -120 to 120 minutes and applies when `on_at_sunset` is true. A change never switches the strip at once. A strip without a schedule has no `schedule`.
 
 `Result` is `{"id": str, "name": str, "ok": bool, "error": null | {"code": str, "message": str}}`, one for each connected strip.
 

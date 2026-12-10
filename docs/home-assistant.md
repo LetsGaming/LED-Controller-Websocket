@@ -55,7 +55,21 @@ sudo chmod 640 /opt/led-controller/server/config.json
 
 ## Schedule
 
-Each client has its own sunset schedule. For a strip that HA controls, set `sunset_provider.disable_provider` to `true` in the [client settings](../Client/readme.md) and use HA automations. If you do not, the two schedules work against each other.
+Each strip has one basic schedule of its own. It runs on the Pi, so it works when the server or HA is down. For anything more, use HA automations and turn the schedule off, or the two work against each other.
+
+The controls are on the device page of the strip, under Configuration:
+
+| Control | Meaning |
+|---|---|
+| `Schedule` | Turns the schedule on or off |
+| `Turn on at sunset` | On: the strip turns on at sunset. Off: it uses `Turn on time` |
+| `Turn on time` | `HH:MM`. Empty: it never turns on by itself |
+| `Sunset offset` | -120 to 120 minutes. Negative is before sunset |
+| `Turn off time` | `HH:MM`. Empty: it never turns off by itself |
+
+A change applies from the next scheduled time and never switches the strip at once. The times use the time zone from the [client settings](../Client/readme.md#sunset_provider). A strip without a valid time zone there, or with an older client, has no schedule controls.
+
+The strip does not turn on with a chosen look. For that, use an HA automation.
 
 ## The light
 
@@ -133,6 +147,7 @@ By hand:
    mosquitto_pub -h <broker> -u <user> -P <password> -r -n -t ledctl/<id>/state
    mosquitto_pub -h <broker> -u <user> -P <password> -r -n -t ledctl/<id>/params
    mosquitto_pub -h <broker> -u <user> -P <password> -r -n -t ledctl/<id>/power
+   mosquitto_pub -h <broker> -u <user> -P <password> -r -n -t ledctl/<id>/schedule
    ```
 
    `ledctl` and `homeassistant` are your `base_topic` and `discovery_prefix`.
