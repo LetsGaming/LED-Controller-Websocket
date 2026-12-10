@@ -82,6 +82,8 @@ Keep the data wire short (a few centimeters to about 20 cm).
 
 Do not power hungry USB devices (a disk, a modem) from the same Pi.
 
+The software dims white to about half by default. Within this table you can [turn that off](../Client/readme.md#strip) for white at 100 %.
+
 The table assumes the worst case of 60 mA for each LED at full white: 16 LEDs are then about 1 A. Real strips usually draw less. Ours drew about half of that ([measurement](#measured-power-draw)), but you cannot tell from a product page which kind you get. Raspberry Pi publishes no current limit for the 5 V pins, so the limit of 1 A is a cautious choice. Too many LEDs may seem to work in dim colors, then crash the Pi the first time they turn white.
 
 If the strip flickers or the first LED shows a wrong color, add a [level shifter](#level-shifter).
@@ -118,7 +120,7 @@ Connect everything with the power off. Switch the strip supply on before or toge
 | 150 | 9 A | 5 V, 10 A |
 | 300 | 18 A | 5 V, 20 A |
 
-The rule is 60 mA for each LED. Real strips often draw less, but the software does not limit the current, so size for full white.
+The rule is 60 mA for each LED. Real strips often draw less. The [white limit](../Client/readme.md#strip) of the software only dims near-white and does not cap the current, so size for full white.
 
 ## Setup C: 12 V strips (WS2815)
 

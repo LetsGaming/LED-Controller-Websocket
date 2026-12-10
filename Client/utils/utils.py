@@ -40,12 +40,28 @@ def clamped_color(red: float, green: float, blue: float) -> int:
     return Color(clamp_channel(red), clamp_channel(green), clamp_channel(blue))
 
 def limit_white(strip, red: int, green: int, blue: int) -> tuple[int, int, int]:
-    """Dim near-white so that its power draw does not exceed that of brightness 127."""
+    """Dim near-white so that its power draw does not exceed that of brightness 127.
+
+    Near-white goes by the ratio of the channels, so that all shades of one colour are dimmed alike
+    and a fading tail never gets brighter than its head.
+    """
     brightness = strip.getBrightness()
-    if min(red, green, blue) < 225 or brightness <= 127:
+    if brightness <= 127 or min(red, green, blue) * 255 < 225 * max(red, green, blue):
         return red, green, blue
     factor = 127 / brightness
     return clamp_channel(red * factor), clamp_channel(green * factor), clamp_channel(blue * factor)
+
+class WhiteLimit:
+    """A strip that applies the white limit to every pixel, so that no effect can miss it."""
+    def __init__(self, strip):
+        self._strip = strip
+
+    def setPixelColor(self, index: int, color: int) -> None:
+        red, green, blue = (color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff
+        self._strip.setPixelColor(index, Color(*limit_white(self._strip, red, green, blue)))
+
+    def __getattr__(self, name):
+        return getattr(self._strip, name)
 
 def wheel(pos):
     """Generate rainbow colors across 0-255 positions."""

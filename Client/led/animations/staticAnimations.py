@@ -9,7 +9,7 @@ class SetWhite(Animation):
 
     def _set_white(self):
         try:
-            white = Color(*limit_white(self.strip, 255, 255, 255))
+            white = Color(255, 255, 255)
             self.animationStarted = True
             for i in range(self.strip.numPixels()):
                 self.strip.setPixelColor(i, white)
@@ -30,7 +30,7 @@ class FillColor(Animation):
     def _fill_color(self):
         try:
             if validate_rgb_values(self.red, self.green, self.blue):
-                color = Color(*limit_white(self.strip, self.red, self.green, self.blue))
+                color = Color(self.red, self.green, self.blue)
                 for i in range(self.strip.numPixels()):
                     self.strip.setPixelColor(i, color)
                 self.strip.show()
@@ -54,7 +54,7 @@ class CustomFill(Animation):
     def _custom_fill(self):
         try:
             if validate_rgb_values(self.red, self.green, self.blue):
-                color = Color(*limit_white(self.strip, self.red, self.green, self.blue))
+                color = Color(self.red, self.green, self.blue)
                 # Calculate the number of pixels to fill based on the percentage
                 num_pixels = int(self.strip.numPixels() * (int(self.percentage) / 100.0))
 
@@ -86,7 +86,7 @@ class Ranges(Animation):
         try:
             frame = [0] * self.strip.numPixels()
             for first, last, red, green, blue in self.ranges:
-                color = Color(*limit_white(self.strip, red, green, blue))
+                color = Color(red, green, blue)
                 # A shorter strip than the one that was painted cuts the range off.
                 for i in range(first - 1, min(last, len(frame))):
                     frame[i] = color

@@ -508,3 +508,23 @@ def test_bad_saved_colour_keeps_the_rest(color, make_controller, state_path):
                        "last_event_at": None, "color": color})
     snapshot = make_controller().snapshot()
     assert (snapshot["brightness"], snapshot["color"]) == (90, None)
+
+
+@pytest.mark.parametrize("setting,expected", [
+    ({}, Color(127, 127, 127)),
+    ({"WHITE_LIMIT": True}, Color(127, 127, 127)),
+    ({"WHITE_LIMIT": "no"}, Color(127, 127, 127)),
+    ({"WHITE_LIMIT": False}, Color(255, 255, 255)),
+])
+def test_white_limit_is_a_setting(setting, expected, strip_config, make_controller):
+    strip_config.update(setting)
+    controller = make_controller()
+    controller.start_effect("white", None, 255)
+    assert pixels(controller)[0] == expected
+
+
+def test_white_limit_follows_a_brightness_change(controller):
+    controller.start_effect("white", None, 100)
+    assert pixels(controller)[0] == Color(255, 255, 255)
+    controller.set_brightness(255)
+    assert pixels(controller)[0] == Color(127, 127, 127)

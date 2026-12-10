@@ -32,11 +32,11 @@ from led.animations.standardAnimations import (
 )
 from led.animations.staticAnimations import CustomFill, FillColor, Ranges, SetWhite
 from led.catalogue import EFFECTS, CatalogueError, validate_args
-from led.power import PowerMeter, PowerModel
+from led.power import LIMITED_WHITE_LOAD, PowerMeter, PowerModel
 from led.schedule import from_config, validate_changes
 from utils.logger import LOGGER
 from utils.sunset_provider import SunsetProvider
-from utils.utils import clamp_channel
+from utils.utils import WhiteLimit, clamp_channel
 
 MAX_BRIGHTNESS = 255
 REPORT_SECONDS = 30
@@ -94,6 +94,10 @@ class LEDController():
         self.strip_config = strip_config
         self.state_path = state_path
         self.on_change = None
+        white_limit = strip_config.get("WHITE_LIMIT", True)
+        if type(white_limit) is not bool:
+            LOGGER.error("WHITE_LIMIT must be true or false, keeping the limit on")
+        self._white_limit = white_limit is not False
 
         self.strip = Adafruit_NeoPixel(strip_config["LED_COUNT"], strip_config["LED_PIN"], strip_config["LED_FREQ_HZ"], strip_config["LED_DMA"], strip_config["LED_INVERT"], strip_config["LED_BRIGHTNESS"], strip_config["LED_CHANNEL"])
         self.strip.begin()
@@ -113,7 +117,9 @@ class LEDController():
         self._provider = None
         self._animation = None
         self.animation_thread = None
-        self._meter = PowerMeter(self.strip, PowerModel(strip_config["LED_COUNT"], power_config), 0.0)
+        white_load = LIMITED_WHITE_LOAD if self._white_limit else 1.0
+        model = PowerModel(strip_config["LED_COUNT"], power_config, white_load)
+        self._meter = PowerMeter(self.strip, model, 0.0)
 
         # Start with a startup animation and then clearing the strip
         self.run_startup_animation(self.strip_config["LED_BRIGHTNESS"])
@@ -389,7 +395,8 @@ class LEDController():
 
     def _start_animation(self, name: str, args: dict):
         extra = {"ranges": copy.deepcopy(self._ranges)} if name == "ranges" else {}
-        animation = EFFECT_CLASSES[name](self.strip, **args, **extra)
+        strip = WhiteLimit(self.strip) if self._white_limit else self.strip
+        animation = EFFECT_CLASSES[name](strip, **args, **extra)
         thread = threading.Thread(target=animation.start, daemon=True)
         thread.start()
         # Only a started thread can be joined.

@@ -74,7 +74,7 @@ The LED driver needs root. Use the full path of the venv's Python with `sudo`, b
 
 ### strip
 
-All keys are required.
+All keys are required, except `WHITE_LIMIT`.
 
 | Key | Template | Meaning |
 |---|---|---|
@@ -85,6 +85,13 @@ All keys are required.
 | `LED_BRIGHTNESS` | `255` | brightness (0 to 255) until a saved state sets another one. It is not an upper limit |
 | `LED_INVERT` | `false` | invert the signal |
 | `LED_CHANNEL` | `0` | PWM channel |
+| `WHITE_LIMIT` | `true` (not in the template) | dims near-white above brightness 127, in every effect, so that white draws about half the power |
+
+Set `WHITE_LIMIT` to `false` for white at 100 %. Do this only if the power supply can deliver [full white](../docs/wiring.md#how-big-must-the-power-supply-be), or for a short strip within [the limit of the Pi](../docs/wiring.md#how-many-leds-can-the-pi-power). Add the line to the `strip` section and restart with `sudo systemctl restart led-client`:
+
+```json
+"WHITE_LIMIT": false
+```
 
 ### websocket
 

@@ -7,7 +7,7 @@ def fill_color(strip, red, green, blue):
     """Fills all pixels in a specific color"""
     try:
         if validate_rgb_values(red, green, blue):
-            color = Color(*limit_white(strip, red, green, blue))
+            color = Color(red, green, blue)
             for i in range(strip.numPixels()):
                 strip.setPixelColor(i, color)
             strip.show()
@@ -271,8 +271,7 @@ class Breathing_Effect(Animation):
                     for step in [*range(1, steps + 1), *range(steps - 1, -1, -1)]:
                         if self.stopAnimation:
                             break
-                        target = limit_white(self.strip, self.red, self.green, self.blue)
-                        color = clamped_color(*(channel * step / steps for channel in target))
+                        color = clamped_color(*(channel * step / steps for channel in (self.red, self.green, self.blue)))
                         for i in range(self.strip.numPixels()):
                             self.strip.setPixelColor(i, color)
                         self.strip.show()

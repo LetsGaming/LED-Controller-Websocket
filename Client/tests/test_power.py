@@ -30,6 +30,11 @@ def test_default_model_uses_the_measured_figures():
     assert model.watts(1) == pytest.approx(4.06)
 
 
+def test_calibration_without_the_white_limit_reads_white_as_full_load():
+    model = PowerModel(300, {"idle_watts": 2, "white_watts": 42}, white_load=1.0)
+    assert model.watts(1) == pytest.approx(42)
+
+
 def test_calibration_matches_both_readings():
     model = PowerModel(300, {"idle_watts": 2, "white_watts": 22})
     assert model.watts(0) == pytest.approx(2)

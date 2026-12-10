@@ -107,7 +107,7 @@ class Strobe(Animation):
                 self.animationStarted = True
                 self.sleep(Strobe._last_cycle + self.CYCLE_SECONDS - time.monotonic())
                 while not self.stopAnimation:
-                    color = Color(*limit_white(self.strip, self.red, self.green, self.blue))
+                    color = Color(self.red, self.green, self.blue)
                     for flash in range(self.FLASHES):
                         if self.stopAnimation:
                             break

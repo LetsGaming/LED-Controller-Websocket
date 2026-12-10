@@ -143,7 +143,7 @@ def test_strobe_flashes_three_times_per_second(strip, monkeypatch):
 
 def test_strobe_limits_white(strip, monkeypatch):
     strip.setBrightness(200)
-    events = record_strobe(monkeypatch, Strobe(strip, 255, 255, 255, 100))
+    events = record_strobe(monkeypatch, Strobe(utils.utils.WhiteLimit(strip), 255, 255, 255, 100))
     assert events[0] == ("show", utils.utils.Color(161, 161, 161))
 
 
@@ -224,7 +224,7 @@ def test_limit_white(strip, brightness, rgb, expected):
 ])
 def test_white_is_limited_by_color_not_brightness(name, args, strip, monkeypatch):
     strip.setBrightness(200)
-    frames = run_briefly(monkeypatch, build(name, strip, validate_args(name, args)), shows=100)
+    frames = run_briefly(monkeypatch, build(name, utils.utils.WhiteLimit(strip), validate_args(name, args)), shows=100)
     assert max(frame[0] for frame in frames) == utils.utils.Color(161, 161, 161)
     assert strip.getBrightness() == 200
 
@@ -240,7 +240,7 @@ def test_custom_fill_shows_once(strip, monkeypatch, percentage):
 def test_custom_fill_limits_white(strip):
     strip.setBrightness(254)
     args = {"red": 255, "green": 255, "blue": 255, "percentage": 100}
-    build("custom_fill", strip, validate_args("custom_fill", args)).start()
+    build("custom_fill", utils.utils.WhiteLimit(strip), validate_args("custom_fill", args)).start()
     assert strip.getPixelColor(0) == utils.utils.Color(127, 127, 127)
 
 
@@ -388,3 +388,35 @@ def most_flashes_per_second(monkeypatch, name, count):
 ])
 def test_no_pixel_flashes_more_than_three_times_per_second(name, count, monkeypatch):
     assert most_flashes_per_second(monkeypatch, name, count) <= 3
+
+
+WHITE_ARGS = {"red": 255, "green": 255, "blue": 255}
+FULL_WHITE_ARGS = {
+    "one": WHITE_ARGS,
+    "two": {f"{end}_{key}": 255 for end in ("from", "to") for key in WHITE_ARGS},
+    "list": {"colors": [[255, 255, 255], [255, 255, 255]]},
+    "none": {},
+}
+
+
+def brightest_channel(frames):
+    return max(max((p >> 16) & 255, (p >> 8) & 255, p & 255) for frame in frames for p in frame)
+
+
+WHITE_CAPABLE = sorted(name for name, effect in EFFECTS.items() if effect.color != "none" or name == "white")
+
+
+@pytest.mark.parametrize("name", WHITE_CAPABLE)
+def test_every_effect_obeys_the_white_limit(name, strip, monkeypatch):
+    strip.setBrightness(255)
+    args = validate_args(name, FULL_WHITE_ARGS[EFFECTS[name].color])
+    animation = build(name, utils.utils.WhiteLimit(strip), args)
+    frames = run_briefly(monkeypatch, animation, shows=100)
+    # Sparkle varies each pixel by up to half above the colour.
+    assert brightest_channel(frames) <= (191 if name == "sparkle" else 127)
+
+
+def test_dimmer_whites_are_limited_by_the_same_factor(strip):
+    strip.setBrightness(255)
+    levels = [utils.utils.limit_white(strip, v, v, v)[0] for v in (64, 128, 200, 225, 255)]
+    assert levels == sorted(levels) and levels[-1] == 127

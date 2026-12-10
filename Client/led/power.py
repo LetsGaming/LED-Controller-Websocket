@@ -8,13 +8,13 @@ from utils.logger import LOGGER
 BASE_WATTS = 1.1
 DARK_LED_WATTS = 0.005
 FULL_LED_WATTS = 0.18
-# The load of the White effect at brightness 255, which the white limit holds at 127 per channel.
-WHITE_LOAD = 127 / 255
+# The load of the White effect at brightness 255 when the white limit holds it at 127 per channel.
+LIMITED_WHITE_LOAD = 127 / 255
 MAX_WATTS = 10_000
 
 
 class PowerModel:
-    def __init__(self, led_count: int, calibration: object = None):
+    def __init__(self, led_count: int, calibration: object = None, white_load: float = LIMITED_WHITE_LOAD):
         self._idle = BASE_WATTS + led_count * DARK_LED_WATTS
         self._per_load = led_count * FULL_LED_WATTS
         if calibration is None:
@@ -25,7 +25,7 @@ class PowerModel:
             LOGGER.error("Ignoring the power settings: they need idle_watts below white_watts, both in watts")
             return
         self._idle = idle
-        self._per_load = (white - idle) / WHITE_LOAD
+        self._per_load = (white - idle) / white_load
 
     def watts(self, load: float) -> float:
         return self._idle + self._per_load * load
