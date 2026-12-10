@@ -502,3 +502,20 @@ def test_bad_power_readings_are_rejected(hub, join, power):
     client = join()
     client.say({"type": "state", "state": state(power=power)})
     assert client.close_code()[0] == 1008
+
+
+SCHEDULE = {"enabled": True, "on_at_sunset": True, "on_time": "", "sunset_offset": -30, "off_time": "23:00"}
+
+
+def test_schedule_is_kept(hub, join):
+    client = join()
+    client.say({"type": "state", "state": state(schedule=SCHEDULE)})
+    wait_until(lambda: "schedule" in hub.get("a")["state"])
+    assert hub.get("a")["state"]["schedule"] == SCHEDULE
+
+
+@pytest.mark.parametrize("schedule", ["x", None, {}, SCHEDULE | {"extra": 1}, SCHEDULE | {"off_time": "x"}])
+def test_bad_schedule_is_rejected(hub, join, schedule):
+    client = join()
+    client.say({"type": "state", "state": state(schedule=schedule)})
+    assert client.close_code()[0] == 1008

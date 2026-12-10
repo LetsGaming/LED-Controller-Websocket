@@ -12,6 +12,7 @@ from websockets.exceptions import ConnectionClosed
 from websockets.frames import CloseCode
 from websockets.http11 import Request, Response
 
+from api.schedule import is_complete
 from utils.logger import LOGGER
 
 PROTOCOL = 2
@@ -100,6 +101,7 @@ def _parse_state(value) -> dict:
         and len(params) <= MAX_PARAMS
         and all(_is_param(key, param) for key, param in params.items())
         and ("power" not in value or _is_power(value["power"]))
+        and ("schedule" not in value or is_complete(value["schedule"]))
     )
     if not valid:
         raise _BadMessage("invalid state")
@@ -107,6 +109,8 @@ def _parse_state(value) -> dict:
     # Older strips send no power readings.
     if "power" in value:
         state["power"] = {key: value["power"][key] for key in READINGS}
+    if "schedule" in value:
+        state["schedule"] = value["schedule"]
     return state
 
 

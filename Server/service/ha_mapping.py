@@ -3,6 +3,7 @@ import hashlib
 import re
 
 from api.catalogue import EFFECTS, CatalogueError
+from api.schedule import MAX_OFFSET_MINUTES
 
 SOLID_EFFECT = "off"
 SOLID_NAME = "custom_color"
@@ -45,6 +46,7 @@ POWER_SENSORS = {
     "energy": ("Energy", "energy", "kWh", "total_increasing", "{{ (value_json.energy_wh / 1000) | round(3) }}"),
 }
 SERVER_TOPIC_ID = "server"
+TIME_PATTERN = "^(([01][0-9]|2[0-3]):[0-5][0-9])?$"
 UNSAFE_CHARACTER = re.compile(r"[^A-Za-z0-9_-]")
 
 
@@ -85,10 +87,13 @@ def discovery_payload(strip: dict, base_topic: str, version: str) -> dict:
     sensors = {}
     if "power" in strip["state"]:
         sensors = {key: _power_sensor(key, unique_id, topic, light["availability"]) for key in POWER_SENSORS}
+    schedule = {}
+    if "schedule" in strip["state"]:
+        schedule = _schedule_controls(unique_id, topic, light["availability"])
     return {
         "device": {"identifiers": [unique_id], "name": strip["name"] or strip["id"]},
         "origin": {"name": "LED Controller", "sw_version": version},
-        "components": {"light": light, **sliders, **sensors},
+        "components": {"light": light, **sliders, **sensors, **schedule},
     }
 
 
@@ -133,6 +138,63 @@ def _power_sensor(key: str, unique_id: str, topic: str, availability: list) -> d
     }
 
 
+def _schedule_command(setting: str, value: str) -> str:
+    # The state field is what makes it a command. It does not switch the strip.
+    return f'{{"state": "ON", "schedule": {{"{setting}": {value}}}}}'
+
+
+def _schedule_switch(name: str, setting: str) -> dict:
+    return {
+        "platform": "switch",
+        "name": name,
+        "payload_on": _schedule_command(setting, "true"),
+        "payload_off": _schedule_command(setting, "false"),
+        "value_template": f"{{{{ 'ON' if value_json.{setting} else 'OFF' }}}}",
+        "state_on": "ON",
+        "state_off": "OFF",
+    }
+
+
+def _schedule_time(name: str, setting: str) -> dict:
+    return {
+        "platform": "text",
+        "name": name,
+        "min": 0,
+        "max": 5,
+        "pattern": TIME_PATTERN,
+        "command_template": _schedule_command(setting, "{{ value | to_json }}"),
+        "value_template": f"{{{{ value_json.{setting} }}}}",
+    }
+
+
+def _schedule_controls(unique_id: str, topic: str, availability: list) -> dict:
+    controls = {
+        "schedule_enabled": _schedule_switch("Schedule", "enabled"),
+        "schedule_sunset": _schedule_switch("Turn on at sunset", "on_at_sunset"),
+        "schedule_on_time": _schedule_time("Turn on time", "on_time"),
+        "schedule_offset": {
+            "platform": "number",
+            "name": "Sunset offset",
+            "min": -MAX_OFFSET_MINUTES,
+            "max": MAX_OFFSET_MINUTES,
+            "step": 1,
+            "mode": "box",
+            "unit_of_measurement": "min",
+            "command_template": _schedule_command("sunset_offset", "{{ value | int }}"),
+            "value_template": "{{ value_json.sunset_offset }}",
+        },
+        "schedule_off_time": _schedule_time("Turn off time", "off_time"),
+    }
+    shared = {
+        "entity_category": "config",
+        "state_topic": f"{topic}/schedule",
+        "command_topic": f"{topic}/set",
+        "availability": availability,
+        "availability_mode": "all",
+    }
+    return {key: {"unique_id": f"{unique_id}_{key}", **control, **shared} for key, control in controls.items()}
+
+
 def params_payload(state: dict) -> dict:
     return {name: state["params"][name] for name in SLIDERS if name in state["params"]}
 
@@ -154,6 +216,8 @@ def command_call(command: object, state: dict) -> tuple[str, tuple]:
         raise CatalogueError("A command must be an object with state ON or OFF")
     if command["state"] == "OFF":
         return "set_power", (False,)
+    if "schedule" in command:
+        return "set_schedule", (command["schedule"],)
     if "param" in command:
         return _change_param(command["param"], state)
     if "effect" in command:

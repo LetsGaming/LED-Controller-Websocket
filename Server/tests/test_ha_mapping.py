@@ -184,3 +184,35 @@ def test_discovery_has_power_sensors_only_for_a_strip_that_reports_them():
         "availability": availability,
         "availability_mode": "all",
     }
+
+
+SCHEDULE = {"enabled": True, "on_at_sunset": False, "on_time": "18:00", "sunset_offset": 0, "off_time": ""}
+
+
+def test_discovery_has_schedule_controls_only_for_a_strip_with_a_schedule():
+    keys = ["schedule_enabled", "schedule_sunset", "schedule_on_time", "schedule_offset", "schedule_off_time"]
+    without = discovery_payload({"id": "x-0", "name": "", "state": SOLID}, "ledctl", "1")["components"]
+    assert not set(keys) & set(without)
+
+    state = SOLID | {"schedule": SCHEDULE}
+    components = discovery_payload({"id": "x-0", "name": "", "state": state}, "ledctl", "1")["components"]
+    assert [components[key]["platform"] for key in keys] == ["switch", "switch", "text", "number", "text"]
+    assert [components[key]["name"] for key in keys] == [
+        "Schedule", "Turn on at sunset", "Turn on time", "Sunset offset", "Turn off time"]
+    for key in keys:
+        entity = components[key]
+        assert entity["unique_id"] == f"ledctl_x-0_{key}"
+        assert (entity["state_topic"], entity["command_topic"]) == ("ledctl/x-0/schedule", "ledctl/x-0/set")
+        assert entity["entity_category"] == "config"
+        assert entity["availability"] == components["light"]["availability"]
+    assert components["schedule_enabled"]["payload_off"] == '{"state": "ON", "schedule": {"enabled": false}}'
+    assert components["schedule_on_time"]["command_template"] == (
+        '{"state": "ON", "schedule": {"on_time": {{ value | to_json }}}}')
+    assert (components["schedule_offset"]["min"], components["schedule_offset"]["max"]) == (-120, 120)
+    pattern = components["schedule_off_time"]["pattern"]
+    assert re.fullmatch(pattern, "") and re.fullmatch(pattern, "23:59") and not re.fullmatch(pattern, "24:00")
+
+
+def test_schedule_command():
+    changes = {"on_time": ""}
+    assert command_call({"state": "ON", "schedule": changes}, SOLID) == ("set_schedule", (changes,))

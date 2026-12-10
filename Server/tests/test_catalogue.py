@@ -22,3 +22,14 @@ def test_matches_client_catalogue():
     assert {k: asdict(v) for k, v in catalogue.EFFECTS.items()} == {k: asdict(v) for k, v in client.EFFECTS.items()}
     for name in catalogue.EFFECTS:
         assert catalogue.validate_args(name, {}) == client.validate_args(name, {})
+
+
+def test_schedule_validation_matches_the_client():
+    from api import schedule
+
+    # The client module cannot be imported here: its packages have the same names as the server's.
+    source = (ROOT / "Client/led/schedule.py").read_text(encoding="utf-8")
+    for name in schedule.FIELDS:
+        assert f'"{name}": _is_' in source
+    assert f"MAX_OFFSET_MINUTES = {schedule.MAX_OFFSET_MINUTES}" in source
+    assert schedule.CLOCK.pattern in source

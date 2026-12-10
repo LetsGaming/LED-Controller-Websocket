@@ -535,3 +535,16 @@ def test_main_runs_the_bridge_inside_the_hub(monkeypatch, tmp_path, caplog, fail
 def test_mqtt_is_off_for_an_unusable_host(caplog, host):
     assert server_app._mqtt_settings({"mqtt": {"host": host}}) is None
     assert any(r.levelno == logging.WARNING and "host" in r.getMessage() for r in caplog.records)
+
+
+def test_schedule_changes_are_forwarded(client, hub):
+    response = client.post("/led/strips/a/schedule", json={"enabled": False, "off_time": "01:30"})
+    assert response.status_code == 200
+    assert hub.sent == [("a", "set_schedule", {"enabled": False, "off_time": "01:30"})]
+
+
+@pytest.mark.parametrize("body", [{}, {"nope": 1}, {"on_time": "24:00"}, {"sunset_offset": 121}])
+def test_bad_schedule_changes_are_not_sent(client, hub, body):
+    response = client.post("/led/strips/a/schedule", json=body)
+    assert (response.status_code, response.get_json()["error"]["code"]) == (400, "invalid_args")
+    assert hub.sent == []

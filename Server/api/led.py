@@ -44,6 +44,10 @@ def create_led_blueprint(service: StripService, bridge: MqttBridge | None = None
             strip_id, body.get("effect"), body.get("params"), body.get("brightness")
         )}
 
+    @led.post("/strips/<strip_id>/schedule")
+    def schedule(strip_id: str):
+        return {"data": service.set_schedule(strip_id, _body())}
+
     @led.delete("/strips/<strip_id>/home-assistant")
     def forget(strip_id: str):
         if bridge is None:
