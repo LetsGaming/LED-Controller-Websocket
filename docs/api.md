@@ -14,6 +14,7 @@ There is no authentication. See the security section of the [README](../README.m
 | `POST /led/strips/<id>/brightness` | `{"brightness": 0..255}` | 200 `{"data": Strip}` |
 | `POST /led/strips/<id>/effect` | `{"effect": str, "params": {}, "brightness": 0..255}` | 200 `{"data": Strip}` |
 | `POST /led/strips/<id>/schedule` | any of the [schedule](#objects) settings | 200 `{"data": Strip}` |
+| `POST /led/strips/<id>/range` | `{"first": 1.., "last": 1.., "color": [r, g, b], "clear": bool}` | 200 `{"data": Strip}` |
 | `DELETE /led/strips/<id>/home-assistant` | | 200 `{"data": {"removed": true}}` |
 | `GET /led/effects` | | 200 `{"data": [Effect]}` |
 | `POST /led/all/set_online_state` | `{"online": bool}` | 200 `{"results": [Result]}` |
@@ -23,6 +24,7 @@ There is no authentication. See the security section of the [README](../README.m
 - Every `POST` needs `Content-Type: application/json` and a JSON object of at most 64 KiB.
 - `params` is optional and can be partial. Omitted params keep the last values that the strip used for this effect. A value that was never set has its default.
 - The colour is the exception: an omitted colour is the last colour that was picked on this strip, in any effect. `white` counts as picking white. This applies to `red`, `green`, `blue` and to the `from` colour of `fade`.
+- The range route colours the LEDs `first` to `last` (counted from 1, both included) and keeps the other ranges. Black turns a range off, `clear` (optional) turns all others off first. It switches to the effect `ranges` and turns the strip on.
 - `brightness` of the effect route is optional. If you omit it, the brightness does not change.
 - Brightness and effect commands turn on a strip that is off.
 - The server waits up to 5 seconds for the reply of a strip.
@@ -95,7 +97,7 @@ All values are integers. `GET /led/effects` returns this catalogue.
 
 | `color` | Effects |
 |---|---|
-| `none` | `white`, `rainbow_cycle`, `rainbow_comet`, `theater_chase_rainbow`, `rainbow_bounce`, `random_bounce` |
+| `none` | `ranges`, `white`, `rainbow_cycle`, `rainbow_comet`, `theater_chase_rainbow`, `rainbow_bounce`, `random_bounce` |
 | `one` | `custom_color`, `custom_fill`, `color_wipe`, `theater_chase`, `strobe`, `color_chase`, `blink`, `sparkle`, `scanner_effect`, `yoyo_theater`, `breathing_effect`, `color_ripple` |
 | `two` | `fade` |
 | `list` | `custom_rainbow_cycle` |

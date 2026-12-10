@@ -1,0 +1,65 @@
+blueprint:
+  name: Set LED range
+  description: >-
+    Colors a part of an LED strip of the LED Controller and keeps the other parts.
+    LEDs count from 1. Black turns a range off.
+  domain: script
+  source_url: https://github.com/LetsGaming/LED-Controller-Websocket/blob/main/homeassistant/blueprints/script/set_led_range.yaml
+  input:
+    base_topic:
+      name: MQTT base topic
+      description: The base_topic of the server. Change it only if you changed it there.
+      default: ledctl
+      selector:
+        text: {}
+fields:
+  strip:
+    name: Strip
+    required: true
+    selector:
+      device:
+        filter:
+          - integration: mqtt
+            manufacturer: LED Controller
+  first:
+    name: First LED
+    required: true
+    default: 1
+    selector:
+      number:
+        min: 1
+        max: 10000
+        mode: box
+  last:
+    name: Last LED
+    required: true
+    default: 10
+    selector:
+      number:
+        min: 1
+        max: 10000
+        mode: box
+  color:
+    name: Color
+    required: true
+    default: [255, 0, 0]
+    selector:
+      color_rgb: {}
+  clear:
+    name: Clear all first
+    description: Turns all other LEDs off.
+    default: false
+    selector:
+      boolean: {}
+# Queued, so that several automations at once paint one after the other.
+mode: queued
+max: 100
+variables:
+  base_topic: !input base_topic
+sequence:
+  - action: mqtt.publish
+    data:
+      topic: "{{ base_topic }}/{{ (device_attr(strip, 'identifiers') | list | first)[1] | replace('ledctl_', '', 1) }}/set"
+      payload: >-
+        {{ {"state": "ON", "range": {"first": first | int, "last": last | int, "color": color,
+        "clear": clear | default(false) | bool}} | to_json }}

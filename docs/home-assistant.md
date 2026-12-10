@@ -113,6 +113,35 @@ For one control for all strips, create a light group in HA.
 
 A strip shows `unavailable` if it is not connected to the server, or if the server is not connected to the broker.
 
+## LED ranges: a status display
+
+Color parts of a strip independently, for example one block for your builds and one for your backups. A script blueprint gives you a form for it.
+
+### Set up, once
+
+1. In HA, open Settings, then Automations & scenes, then Blueprints. Select Import blueprint and enter:
+
+   ```
+   https://github.com/LetsGaming/LED-Controller-Websocket/blob/main/homeassistant/blueprints/script/set_led_range.yaml
+   ```
+
+2. Select the new blueprint `Set LED range`, then Save. HA creates the script `Set LED range`.
+
+### Use it
+
+In an automation, add the action `Set LED range` and fill in the form:
+
+| Field | Meaning |
+|---|---|
+| `Strip` | The strip to paint |
+| `First LED`, `Last LED` | The range, both included. The first LED of the strip is 1 |
+| `Color` | Color of the range. Black turns it off |
+| `Clear all first` | Turns all other LEDs off |
+
+Each action paints only its range, so one automation per status works. The strip switches to the effect `Static: Ranges` and turns on. The ranges survive restarts. After another effect, select `Static: Ranges` to see them again. Brightness applies to the whole strip, and a strip holds at most 100 separate ranges.
+
+A range that ends past the last LED is rejected, and the log of the server says so.
+
 ## Power and energy
 
 | Sensor | Meaning |

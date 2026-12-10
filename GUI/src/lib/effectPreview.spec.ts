@@ -22,6 +22,7 @@ const EFFECT_NAMES: Record<string, string> = {
   rainbow_cycle: 'Rainbow: Cycle',
   theater_chase_rainbow: 'Rainbow: Theater Chase',
   custom_fill: 'Static: Partial Fill',
+  ranges: 'Static: Ranges',
 }
 const names = Object.keys(EFFECT_NAMES)
 const spec = (name: string): EffectSpec => ({ name, label: `Label ${name}`, color: 'one', params: [] })
@@ -70,7 +71,7 @@ describe('frame', () => {
   })
 
   it('changes over time unless the effect is static', () => {
-    for (const name of names.filter((name) => name !== 'custom_fill')) {
+    for (const name of names.filter((name) => name !== 'custom_fill' && name !== 'ranges')) {
       const frames = new Set(times(4).map((seconds) => JSON.stringify(frame(name, seconds, {}))))
       expect(frames.size, name).toBeGreaterThan(1)
     }

@@ -238,6 +238,13 @@ const PREVIEWS = new Map<string, Preview>(
       color: 'none',
       draw: (t) => theaterChase(t, (base, round) => wheel((base * 8 + round * 16) % 255)),
     },
+    ranges: {
+      group: 'Static',
+      name: 'Ranges',
+      description: 'Parts of the strip in their own colors, set from Home Assistant.',
+      color: 'none',
+      draw: () => strip((i) => (i < 8 ? [0, 255, 0] : i >= 11 && i < 19 ? [255, 90, 0] : i >= 22 ? [255, 0, 0] : BLACK)),
+    },
     custom_fill: {
       group: 'Static',
       name: 'Partial Fill',
