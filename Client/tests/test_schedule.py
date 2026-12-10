@@ -400,3 +400,21 @@ def test_without_a_time_zone_there_is_no_schedule(config, scheduled):
     assert "schedule" not in controller.state()
     with pytest.raises(CatalogueError):
         controller.set_schedule({"enabled": True})
+
+
+def test_a_change_during_a_switch_keeps_its_marker():
+    device = Device()
+    provider = SunsetProvider(
+        CONFIG,
+        lambda on: device.store(at(23, 30).isoformat()),
+        lambda: device.last_event_at,
+        device.store,
+    )
+    provider.tick(at(23, 30))
+    assert device.last_event_at == at(23, 30).isoformat()
+
+
+def test_saving_unchanged_values_does_not_skip_a_due_time(scheduled):
+    controller = scheduled()
+    controller.set_schedule({"on_time": "18:00", "enabled": True})
+    assert controller.get_last_event_at() is None

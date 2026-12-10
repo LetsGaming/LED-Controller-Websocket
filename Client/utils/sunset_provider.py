@@ -73,14 +73,17 @@ class SunsetProvider:
             return
         moment, on = event
         # Only a newer event counts: without a sunset lookup the newest known event can be an old one.
-        applied = _parse_timestamp(self._get_last_event_at())
+        stored = self._get_last_event_at()
+        applied = _parse_timestamp(stored)
         if applied is not None and applied - now > CLOCK_TOLERANCE:
             LOGGER.warning("Ignoring the last schedule event, it is in the future: %s", applied.isoformat())
         elif applied is not None and moment <= applied:
             return
         LOGGER.info("Schedule: power %s for %s", "on" if on else "off", moment.isoformat())
         self._set_power(on)
-        self._set_last_event_at(moment.isoformat())
+        # A schedule change during the switch set a newer marker, which must stay.
+        if self._get_last_event_at() == stored:
+            self._set_last_event_at(moment.isoformat())
 
     def _on_at(self, day: date) -> datetime | None:
         if not self._on_at_sunset:

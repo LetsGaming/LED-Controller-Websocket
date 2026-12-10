@@ -46,7 +46,7 @@ Replace the address with the address of your server. A fresh Pi needs a reboot a
 | `--leds N` | number of LEDs (`strip.LED_COUNT`) | 1 to 10000 |
 | `--pin N` | GPIO pin of the strip (`strip.LED_PIN`) | 0 to 40 |
 | `--name NAME` | strip name. Written to a systemd drop-in, so it needs the service | 1 to 128 characters, no control characters |
-| `--no-schedule` | turn the sunset schedule off (`sunset_provider.disable_provider`) | none |
+| `--no-schedule` | turn the sunset schedule off (`sunset_provider.disable_provider`). No effect after a schedule change in the web app or Home Assistant: turn it off there | none |
 | `--reboot` | reboot at the end if the boot settings changed in this run | none |
 | `--no-system` | do not use apt and do not change the boot settings | none |
 | `--no-service` | do not touch systemd, unit files, users or file owners. Cannot be used with `--name` | none |

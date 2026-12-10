@@ -261,7 +261,10 @@ class LEDController():
         with self._lock:
             if self._provider is None:
                 raise CatalogueError("This strip has no schedule: set a valid time_zone in its config")
-            self._schedule = self._saved_schedule = self._schedule | changes
+            schedule = self._schedule | changes
+            if schedule == self._schedule:
+                return
+            self._schedule = self._saved_schedule = schedule
             # Marks all past times as done, so that a change never switches the strip at once.
             self._last_event_at = datetime.now(timezone.utc).isoformat()
             self._provider.apply(self._schedule)
