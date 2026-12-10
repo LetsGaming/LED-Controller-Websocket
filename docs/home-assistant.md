@@ -117,9 +117,11 @@ A strip shows `unavailable` if it is not connected to the server, or if the serv
 
 Color parts of a strip independently, for example one block for your builds and one for your backups. A script blueprint gives you a form for it.
 
+The server and the strip both need a release with this feature. With an old server the `Strip` list is empty. With an old strip client nothing lights up.
+
 ### Set up, once
 
-1. In HA, open Settings, then Automations & scenes, then Blueprints. Select Import blueprint and enter:
+1. In HA, open Settings, then Automations & scenes, then Blueprints. Select Import blueprint, enter this address, preview it and confirm the import:
 
    ```
    https://github.com/LetsGaming/LED-Controller-Websocket/blob/main/homeassistant/blueprints/script/set_led_range.yaml
@@ -141,6 +143,8 @@ In an automation, add the action `Set LED range` and fill in the form:
 Each action paints only its range, so one automation per status works. The strip switches to the effect `Static: Ranges` and turns on. The ranges survive restarts. After another effect, select `Static: Ranges` to see them again. Brightness applies to the whole strip, and a strip holds at most 100 separate ranges.
 
 A range that ends past the last LED is rejected, and the log of the server says so.
+
+HA lets only administrators publish MQTT messages. A dashboard button that runs the script fails for other users. Automations work.
 
 ## Power and energy
 
