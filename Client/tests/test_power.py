@@ -43,6 +43,7 @@ def test_calibration_matches_both_readings():
     {"idle_watts": 30, "white_watts": 22},
     {"idle_watts": -1, "white_watts": 22},
     {"idle_watts": 2, "white_watts": float("inf")},
+    {"idle_watts": 2, "white_watts": 10**400},
 ])
 def test_bad_calibration_falls_back_to_the_defaults(calibration, caplog):
     assert PowerModel(300, calibration).watts(1) == pytest.approx(91.5)
@@ -99,7 +100,7 @@ def test_close_ends_the_animation(controller):
     assert controller.snapshot()["on"] is True
 
 
-@pytest.mark.parametrize("energy", [-1, "5", True, None, float("nan"), float("inf")])
+@pytest.mark.parametrize("energy", [-1, "5", True, None, float("nan"), float("inf"), 1e13, 10**400])
 def test_broken_saved_energy_keeps_the_rest(energy, make_controller, state_path):
     state_store.save(state_path, {"version": 2, "on": False, "brightness": 90, "effect": None, "args": {},
                                   "last_event_at": None, "memory": {}, "energy_wh": energy})

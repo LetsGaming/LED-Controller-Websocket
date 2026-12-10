@@ -1,11 +1,12 @@
 import json
-import math
 import os
 
 from utils.logger import LOGGER
 
 VERSION = 2
 MAX_BRIGHTNESS = 255
+# The server closes the connection of a strip that reports more.
+MAX_ENERGY_WH = 10**12
 
 
 def load(path: str) -> dict | None:
@@ -92,7 +93,8 @@ def _from_legacy(data: dict) -> dict:
 
 
 def _is_energy(value: object) -> bool:
-    return type(value) in (int, float) and math.isfinite(value) and value >= 0
+    # The range check also rejects NaN, infinity and integers too large for a float.
+    return type(value) in (int, float) and 0 <= value <= MAX_ENERGY_WH
 
 
 def _is_color(value: object) -> bool:

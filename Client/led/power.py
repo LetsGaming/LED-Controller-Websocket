@@ -1,5 +1,4 @@
 """Estimates the power draw of the strip from the values that are sent to it."""
-import math
 import time
 
 from utils.logger import LOGGER
@@ -32,7 +31,8 @@ class PowerModel:
 
 
 def _is_watts(value: object) -> bool:
-    return type(value) in (int, float) and math.isfinite(value) and 0 <= value <= MAX_WATTS
+    # The range check also rejects NaN, infinity and integers too large for a float.
+    return type(value) in (int, float) and 0 <= value <= MAX_WATTS
 
 
 def load_of(strip) -> float:
