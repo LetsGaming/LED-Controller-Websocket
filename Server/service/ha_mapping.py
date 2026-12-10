@@ -39,6 +39,11 @@ SLIDERS = {
     "percentage": ("Fill", 0, 100),
 }
 SLIDER_UNITS = {"percentage": "%"}
+# Name, device class, unit, state class and value of the sensors for the power readings.
+POWER_SENSORS = {
+    "power": ("Power", "power", "W", "measurement", "{{ value_json.watts }}"),
+    "energy": ("Energy", "energy", "kWh", "total_increasing", "{{ (value_json.energy_wh / 1000) | round(3) }}"),
+}
 SERVER_TOPIC_ID = "server"
 UNSAFE_CHARACTER = re.compile(r"[^A-Za-z0-9_-]")
 
@@ -77,10 +82,13 @@ def discovery_payload(strip: dict, base_topic: str, version: str) -> dict:
         "availability_mode": "all",
     }
     sliders = {param: _slider(param, unique_id, topic, light["availability"]) for param in SLIDERS}
+    sensors = {}
+    if "power" in strip["state"]:
+        sensors = {key: _power_sensor(key, unique_id, topic, light["availability"]) for key in POWER_SENSORS}
     return {
         "device": {"identifiers": [unique_id], "name": strip["name"] or strip["id"]},
         "origin": {"name": "LED Controller", "sw_version": version},
-        "components": {"light": light, **sliders},
+        "components": {"light": light, **sliders, **sensors},
     }
 
 
@@ -107,6 +115,22 @@ def _slider(param: str, unique_id: str, topic: str, availability: list) -> dict:
     if param in SLIDER_UNITS:
         slider["unit_of_measurement"] = SLIDER_UNITS[param]
     return slider
+
+
+def _power_sensor(key: str, unique_id: str, topic: str, availability: list) -> dict:
+    name, device_class, unit, state_class, value = POWER_SENSORS[key]
+    return {
+        "platform": "sensor",
+        "unique_id": f"{unique_id}_{key}",
+        "name": name,
+        "device_class": device_class,
+        "unit_of_measurement": unit,
+        "state_class": state_class,
+        "state_topic": f"{topic}/power",
+        "value_template": value,
+        "availability": availability,
+        "availability_mode": "all",
+    }
 
 
 def params_payload(state: dict) -> dict:

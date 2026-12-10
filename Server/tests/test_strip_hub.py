@@ -485,3 +485,20 @@ def test_raising_listener_does_not_close_the_strip(hub, join, pool):
     sent = pool.submit(hub.send, "a", "set_power", {"on": True})
     client.answer(client.command())
     assert sent.result(timeout=WAIT)["id"] == "a"
+
+
+def test_power_readings_are_kept(hub, join):
+    client = join()
+    client.say({"type": "state", "state": state(power={"watts": 12.5, "energy_wh": 0, "extra": 1})})
+    wait_until(lambda: "power" in hub.get("a")["state"])
+    assert hub.get("a")["state"]["power"] == {"watts": 12.5, "energy_wh": 0}
+
+
+@pytest.mark.parametrize("power", [
+    "x", None, {"watts": 1}, {"watts": -1, "energy_wh": 0}, {"watts": True, "energy_wh": 0},
+    {"watts": "1", "energy_wh": 0}, {"watts": 1, "energy_wh": 1e300},
+])
+def test_bad_power_readings_are_rejected(hub, join, power):
+    client = join()
+    client.say({"type": "state", "state": state(power=power)})
+    assert client.close_code()[0] == 1008

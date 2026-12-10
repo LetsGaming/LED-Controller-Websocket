@@ -149,3 +149,38 @@ def test_every_slider_range_matches_the_catalogue():
         for param in effect.params:
             if param.name in components:
                 assert (components[param.name]["min"], components[param.name]["max"]) == (param.min, param.max)
+
+
+POWERED = SOLID | {"power": {"watts": 12.5, "energy_wh": 1500.0}}
+
+
+def test_discovery_has_power_sensors_only_for_a_strip_that_reports_them():
+    without = discovery_payload({"id": "x-0", "name": "", "state": SOLID}, "ledctl", "1")["components"]
+    assert not {"power", "energy"} & set(without)
+
+    components = discovery_payload({"id": "x-0", "name": "", "state": POWERED}, "ledctl", "1")["components"]
+    availability = components["light"]["availability"]
+    assert components["power"] == {
+        "platform": "sensor",
+        "unique_id": "ledctl_x-0_power",
+        "name": "Power",
+        "device_class": "power",
+        "unit_of_measurement": "W",
+        "state_class": "measurement",
+        "state_topic": "ledctl/x-0/power",
+        "value_template": "{{ value_json.watts }}",
+        "availability": availability,
+        "availability_mode": "all",
+    }
+    assert components["energy"] == {
+        "platform": "sensor",
+        "unique_id": "ledctl_x-0_energy",
+        "name": "Energy",
+        "device_class": "energy",
+        "unit_of_measurement": "kWh",
+        "state_class": "total_increasing",
+        "state_topic": "ledctl/x-0/power",
+        "value_template": "{{ (value_json.energy_wh / 1000) | round(3) }}",
+        "availability": availability,
+        "availability_mode": "all",
+    }

@@ -108,6 +108,7 @@ class MqttBridge:
                 self._topic(strip_id, "availability"),
                 self._topic(strip_id, "state"),
                 self._topic(strip_id, "params"),
+                self._topic(strip_id, "power"),
             ):
                 self._client.publish(topic, b"", qos=1, retain=True)
             self._forgotten.pop(strip_id, None)
@@ -128,6 +129,8 @@ class MqttBridge:
     def _publish_state(self, strip: dict) -> None:
         self._publish(self._topic(strip["id"], "state"), json.dumps(state_payload(strip["state"])))
         self._publish(self._topic(strip["id"], "params"), json.dumps(params_payload(strip["state"])))
+        if "power" in strip["state"]:
+            self._publish(self._topic(strip["id"], "power"), json.dumps(strip["state"]["power"]))
 
     def _publish_strip(self, strip: dict) -> None:
         config = discovery_payload(strip, self._settings.base_topic, self._version)

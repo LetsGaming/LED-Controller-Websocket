@@ -344,14 +344,15 @@ def test_forget_clears_all_topics_of_a_strip(setup):
         ("ledctl/a/availability", b"", True),
         ("ledctl/a/state", b"", True),
         ("ledctl/a/params", b"", True),
+        ("ledctl/a/power", b"", True),
     ]
-    assert setup.client.qos == [1, 1, 1, 1]
+    assert setup.client.qos == [1, 1, 1, 1, 1]
 
 
 def test_forget_uses_the_safe_topic_id(setup):
     setup.bridge.forget("a/b c")
 
-    topics = [topic for topic, _, _ in setup.client.published[-4:]]
+    topics = [topic for topic, _, _ in setup.client.published[-5:]]
     assert all("a/b c" not in topic for topic in topics)
     assert topics[1].startswith("ledctl/a_b_c-") and topics[1].endswith("/availability")
 
@@ -370,7 +371,7 @@ def test_forget_of_an_unknown_strip_still_clears(setup):
 
     setup.bridge.forget("never-seen")
 
-    assert len(setup.client.published) == 4
+    assert len(setup.client.published) == 5
 
 
 def test_forget_fails_after_stop(setup):
@@ -416,3 +417,10 @@ def test_forget_record_is_bounded(setup, monkeypatch):
     setup.client.published.clear()
     setup.hub.emit("disconnected", strip("x"))
     assert setup.client.published == [("ledctl/x/availability", "offline", True)]
+
+
+def test_power_readings_are_published_retained(setup):
+    setup.hub.emit("changed", strip("a", STATE | {"power": {"watts": 3.5, "energy_wh": 7.0}}))
+
+    topic, payload, retain = setup.client.published[-1]
+    assert (topic, json.loads(payload), retain) == ("ledctl/a/power", {"watts": 3.5, "energy_wh": 7.0}, True)

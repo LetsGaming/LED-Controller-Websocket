@@ -20,6 +20,8 @@ MAX_IDENTITY_LENGTH = 128
 MAX_NAME_LENGTH = 64
 MAX_PARAMS = 16
 MAX_PARAM_VALUE = 1_000_000
+MAX_READING = 10**12
+READINGS = ("watts", "energy_wh")
 MAX_COLORS = 8
 
 
@@ -72,6 +74,13 @@ def _is_param(key: str, value) -> bool:
     return key == "colors" and isinstance(value, list) and len(value) <= MAX_COLORS and all(map(_is_rgb, value))
 
 
+def _is_power(value) -> bool:
+    # The range check also rejects NaN and infinity.
+    return isinstance(value, dict) and all(
+        type(value.get(key)) in (int, float) and 0 <= value[key] <= MAX_READING for key in READINGS
+    )
+
+
 def _parse_state(value) -> dict:
     """Rejects everything outside the contract, so that copying and serialising a cached state cannot fail."""
     if not isinstance(value, dict):
@@ -90,10 +99,15 @@ def _parse_state(value) -> dict:
         and isinstance(params, dict)
         and len(params) <= MAX_PARAMS
         and all(_is_param(key, param) for key, param in params.items())
+        and ("power" not in value or _is_power(value["power"]))
     )
     if not valid:
         raise _BadMessage("invalid state")
-    return {"on": on, "brightness": brightness, "rgb_color": rgb, "effect": effect, "params": params}
+    state = {"on": on, "brightness": brightness, "rgb_color": rgb, "effect": effect, "params": params}
+    # Older strips send no power readings.
+    if "power" in value:
+        state["power"] = {key: value["power"][key] for key in READINGS}
+    return state
 
 
 def _reject_browsers(socket: ServerConnection, request: Request) -> Response | None:
