@@ -22,8 +22,6 @@ class Blink(Animation):
     """Blink all LEDs on and off."""
     # Photosensitivity limit: never more than 3 flashes per second.
     MIN_PERIOD = 1 / 3
-    # Shared by all instances: a new command restarts the effect and must not add flashes.
-    _last_onset = float("-inf")
 
     def __init__(self, strip, red, green, blue, speed):
         super().__init__(self._blink)
@@ -37,9 +35,9 @@ class Blink(Animation):
         try:
             if validate_rgb_values(self.red, self.green, self.blue):
                 self.animationStarted = True
-                self.sleep(Blink._last_onset + self.MIN_PERIOD - time.monotonic())
+                self.sleep(flash_wait({"blink": self.MIN_PERIOD, "strobe": 1.0}))
                 while not self.stopAnimation:
-                    Blink._last_onset = time.monotonic()
+                    mark_flash("blink")
                     fill_color(self.strip, self.red, self.green, self.blue)
                     self.sleep(self.half_period)
                     fill_color(self.strip, 0, 0, 0)

@@ -84,8 +84,6 @@ class Strobe(Animation):
     OFF_SECONDS = 0.08
     # Photosensitivity limit: never more than 3 flashes per second.
     CYCLE_SECONDS = 1.0
-    # Shared by all instances: a new command restarts the effect and must not add flashes.
-    _last_cycle = float("-inf")
 
     def __init__(self, strip, red, green, blue, speed):
         super().__init__(self._strobe)
@@ -105,7 +103,7 @@ class Strobe(Animation):
             if validate_rgb_values(self.red, self.green, self.blue):
                 pause = self.cycle_seconds - self.FLASHES * (self.ON_SECONDS + self.OFF_SECONDS)
                 self.animationStarted = True
-                self.sleep(Strobe._last_cycle + self.CYCLE_SECONDS - time.monotonic())
+                self.sleep(flash_wait({"strobe": self.CYCLE_SECONDS, "blink": self.CYCLE_SECONDS}))
                 while not self.stopAnimation:
                     color = Color(self.red, self.green, self.blue)
                     for flash in range(self.FLASHES):
@@ -113,7 +111,7 @@ class Strobe(Animation):
                             break
                         self._fill(color)
                         if flash == 0:
-                            Strobe._last_cycle = time.monotonic()
+                            mark_flash("strobe")
                         time.sleep(self.ON_SECONDS)
                         self._fill(0)
                         time.sleep(self.OFF_SECONDS)

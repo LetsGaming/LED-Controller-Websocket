@@ -33,6 +33,16 @@ def flash_safe(delay: float, frames_between_flashes: int) -> float:
     """Photosensitivity limit: no pixel lights up more than 3 times per second."""
     return max(delay, 1 / (3 * max(frames_between_flashes, 1)))
 
+# When each full-strip flasher last lit up. Shared, so that a restart or a switch between them adds no flash.
+last_flash = {"strobe": float("-inf"), "blink": float("-inf")}
+
+def mark_flash(effect: str) -> None:
+    last_flash[effect] = time.monotonic()
+
+def flash_wait(gaps: dict[str, float]) -> float:
+    """Seconds until the last flash of each effect is at least its gap ago."""
+    return max(last_flash[effect] + gap for effect, gap in gaps.items()) - time.monotonic()
+
 def clamp_channel(value: float) -> int:
     return max(0, min(255, int(value)))
 

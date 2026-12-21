@@ -28,8 +28,7 @@ def checked_channels(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_previous_flash(monkeypatch):
-    monkeypatch.setattr(Strobe, "_last_cycle", float("-inf"), raising=False)
-    monkeypatch.setattr(Blink, "_last_onset", float("-inf"), raising=False)
+    monkeypatch.setattr(utils.utils, "last_flash", {"strobe": float("-inf"), "blink": float("-inf")})
 
 
 def build(name, strip, args):
@@ -168,7 +167,7 @@ def test_strobe_counts_the_second_from_the_first_lit_frame(strip, monkeypatch):
     monkeypatch.setattr(time, "sleep", lambda seconds: None)
     monkeypatch.setattr(strip, "show", show)
     animation.start()
-    assert Strobe._last_cycle == pytest.approx(100.01)
+    assert utils.utils.last_flash["strobe"] == pytest.approx(100.01)
 
 
 @pytest.mark.parametrize("delay", [0.02, 0.5])
@@ -265,7 +264,7 @@ def sleeps_of(monkeypatch, name, strip, speed, shows=20):
 @pytest.mark.parametrize("name", MOVING)
 def test_higher_speed_sleeps_less(name, strip, monkeypatch):
     slow = sum(sleeps_of(monkeypatch, name, strip, 1))
-    Strobe._last_cycle = Blink._last_onset = float("-inf")
+    utils.utils.last_flash.update(strobe=float("-inf"), blink=float("-inf"))
     assert sum(sleeps_of(monkeypatch, name, strip, 100)) < slow
 
 
@@ -294,6 +293,32 @@ def test_restarted_blink_waits_before_it_flashes(strip, monkeypatch):
     monkeypatch.setattr(strip, "show", show)
     animation.start()
     assert sleeps
+
+
+def test_blink_after_strobe_waits_for_the_rest_of_the_second(strip, monkeypatch):
+    monkeypatch.setattr(time, "monotonic", lambda: 100.0)
+    record_strobe(monkeypatch, Strobe(strip, 1, 2, 3, 100))
+    monkeypatch.setattr(time, "monotonic", lambda: 100.4)
+    sleeps = []
+    animation = build("blink", strip, validate_args("blink", {"speed": 100}))
+    monkeypatch.setattr(time, "sleep", sleeps.append)
+
+    def show():
+        assert sum(sleeps) >= 0.6 - 0.001
+        animation.stopAnimation = True
+
+    monkeypatch.setattr(strip, "show", show)
+    animation.start()
+    assert sleeps
+
+
+def test_strobe_after_blink_waits_a_second(strip, monkeypatch):
+    monkeypatch.setattr(time, "monotonic", lambda: 100.0)
+    sleeps_of(monkeypatch, "blink", strip, 100, shows=1)
+    monkeypatch.setattr(time, "monotonic", lambda: 100.5)
+    events = record_strobe(monkeypatch, Strobe(strip, 1, 2, 3, 100))
+    first_flash = next(i for i, (kind, _) in enumerate(events) if kind == "show")
+    assert sum(value for _, value in events[:first_flash]) == pytest.approx(0.5)
 
 
 RED = {"red": 255, "green": 0, "blue": 0}
