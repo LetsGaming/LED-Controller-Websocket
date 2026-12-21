@@ -119,7 +119,7 @@ def test_params_payload():
 
 def test_discovery_has_the_sliders():
     components = discovery_payload({"id": "x-0", "name": "", "state": SOLID}, "ledctl", "1")["components"]
-    assert list(components) == ["light", "speed", "tail_length", "sparkle_count", "percentage"]
+    assert list(components)[:5] == ["light", "speed", "tail_length", "sparkle_count", "percentage"]
     assert components["speed"] == {
         "platform": "number",
         "unique_id": "ledctl_x-0_speed",
@@ -155,8 +155,9 @@ POWERED = SOLID | {"power": {"watts": 12.5, "energy_wh": 1500.0}}
 
 
 def test_discovery_has_power_sensors_only_for_a_strip_that_reports_them():
+    # Only the platform: Home Assistant then removes what an older message of this strip added.
     without = discovery_payload({"id": "x-0", "name": "", "state": SOLID}, "ledctl", "1")["components"]
-    assert not {"power", "energy"} & set(without)
+    assert (without["power"], without["energy"]) == ({"platform": "sensor"}, {"platform": "sensor"})
 
     components = discovery_payload({"id": "x-0", "name": "", "state": POWERED}, "ledctl", "1")["components"]
     availability = components["light"]["availability"]
@@ -192,7 +193,9 @@ SCHEDULE = {"enabled": True, "on_at_sunset": False, "on_time": "18:00", "sunset_
 def test_discovery_has_schedule_controls_only_for_a_strip_with_a_schedule():
     keys = ["schedule_enabled", "schedule_sunset", "schedule_on_time", "schedule_offset", "schedule_off_time"]
     without = discovery_payload({"id": "x-0", "name": "", "state": SOLID}, "ledctl", "1")["components"]
-    assert not set(keys) & set(without)
+    assert [without[key] for key in keys] == [
+        {"platform": platform} for platform in ("switch", "switch", "text", "number", "text")
+    ]
 
     state = SOLID | {"schedule": SCHEDULE}
     components = discovery_payload({"id": "x-0", "name": "", "state": state}, "ledctl", "1")["components"]

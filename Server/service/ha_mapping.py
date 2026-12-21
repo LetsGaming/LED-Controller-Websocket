@@ -85,12 +85,13 @@ def discovery_payload(strip: dict, base_topic: str, version: str) -> dict:
         "availability_mode": "all",
     }
     sliders = {param: _slider(param, unique_id, topic, light["availability"]) for param in SLIDERS}
-    sensors = {}
-    if "power" in strip["state"]:
-        sensors = {key: _power_sensor(key, unique_id, topic, light["availability"]) for key in POWER_SENSORS}
-    schedule = {}
-    if "schedule" in strip["state"]:
-        schedule = _schedule_controls(unique_id, topic, light["availability"])
+    sensors = {key: _power_sensor(key, unique_id, topic, light["availability"]) for key in POWER_SENSORS}
+    schedule = _schedule_controls(unique_id, topic, light["availability"])
+    # A component with only its platform removes the entity that an earlier, newer client of this strip added.
+    if "power" not in strip["state"]:
+        sensors = {key: {"platform": sensor["platform"]} for key, sensor in sensors.items()}
+    if "schedule" not in strip["state"]:
+        schedule = {key: {"platform": control["platform"]} for key, control in schedule.items()}
     return {
         # The blueprint lists the strips by this manufacturer.
         "device": {"identifiers": [unique_id], "name": strip["name"] or strip["id"], "manufacturer": "LED Controller"},
