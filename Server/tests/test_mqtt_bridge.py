@@ -445,3 +445,27 @@ def test_twenty_commands_at_once_all_arrive_in_order(setup):
     release.set()
     wait_for(lambda: len(setup.service.calls) == 20)
     assert [call[2] for call in setup.service.calls] == list(range(1, 21))
+
+
+def test_a_timeout_drops_the_commands_that_wait(setup, caplog):
+    started, release = threading.Event(), threading.Event()
+
+    def behaviour():
+        started.set()
+        release.wait(2)
+        raise StripTimeout("slow")
+
+    setup.service.behaviour["a"] = behaviour
+    receive(setup.client, "ledctl/a/set", b'{"state": "OFF"}')
+    assert started.wait(2)
+    set_brightness(setup, 1, 2)
+    setup.service.behaviour.clear()
+    release.set()
+
+    wait_for(lambda: not setup.bridge._pending)
+    assert setup.service.calls == []
+    assert "dropping 2 waiting MQTT commands" in caplog.text
+
+    set_brightness(setup, 3)
+    wait_for(lambda: setup.service.calls)
+    assert setup.service.calls == [("set_brightness", "a", 3)]

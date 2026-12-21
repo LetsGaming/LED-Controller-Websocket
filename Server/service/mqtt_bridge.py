@@ -18,7 +18,7 @@ from service.ha_mapping import (
 )
 from service.strip_service import ERROR_CODES, StripService
 from utils.logger import LOGGER
-from websocket.strip_hub import StripHub
+from websocket.strip_hub import StripHub, StripTimeout
 
 ONLINE = "online"
 OFFLINE = "offline"
@@ -237,6 +237,7 @@ class MqttBridge:
                 LOGGER.exception("MQTT command to strip %r failed", strip_id)
 
     def _run_command(self, strip_id: str, payload: bytes) -> None:
+        timed_out = False
         try:
             command = json.loads(payload)
             method, args = command_call(command, self._service.get(strip_id)["state"])
@@ -244,10 +245,16 @@ class MqttBridge:
             return
         except (ValueError, RecursionError, CatalogueError, *ERROR_CODES) as error:
             LOGGER.warning("MQTT command to strip %r failed: %r", strip_id, str(error)[:MAX_LOGGED_ERROR])
+            timed_out = isinstance(error, StripTimeout)
         except Exception:
             LOGGER.exception("MQTT command to strip %r failed", strip_id)
-        # Home Assistant then shows what the strip really does.
         with self._lock:
+            # Each waiting command would take a full timeout too, and delay a new one for minutes.
+            waiting = self._pending.get(strip_id)
+            if timed_out and waiting:
+                LOGGER.warning("Strip %r does not answer, dropping %s waiting MQTT commands", strip_id, len(waiting))
+                waiting.clear()
+            # Home Assistant then shows what the strip really does.
             strip = self._hub.get(strip_id)
             if strip is not None:
                 self._publish_state(strip)
