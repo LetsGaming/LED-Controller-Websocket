@@ -1,7 +1,4 @@
 {
   "name": "LED Controller",
-  "integrations": {
-    "capacitor": {}
-  },
   "type": "vue-vite"
 }

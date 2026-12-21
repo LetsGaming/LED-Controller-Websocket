@@ -23,6 +23,4 @@ What happens on a Pi:
 - `saved_animation.json` is converted on the first start. A saved effect with values outside the new ranges is dropped, and the strip shows the default colour.
 - With the schedule enabled, the Pi applies the last past schedule time on its first start. The strip can turn on or off at once.
 
-The Android app ID is now `io.github.letsgaming.ledcontroller`. Android treats it as a new app. Remove the old one.
-
-The Android build is untested and probably blocked: the app is served with the `https` scheme, and the API uses `http`.
+The Android app was removed in v2.8.0. It was never built or tested. Use the web app in the browser of the phone, or the Home Assistant app. An old installed app can be removed.
