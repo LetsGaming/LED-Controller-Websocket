@@ -37,7 +37,12 @@
         @commit="(value) => emit('change', { [row.time!.key]: value })"
       />
       <template v-if="row.offset">
-        <ParamSlider :spec="offsetSpec" :value="schedule.sunset_offset" @commit="(value) => emit('change', { sunset_offset: value })" />
+        <ParamSlider
+          :spec="offsetSpec"
+          :value="schedule.sunset_offset"
+          @preview="(value) => (offset = value)"
+          @commit="(value) => emit('change', { sunset_offset: value })"
+        />
         <span class="led-note">{{ offsetText }}</span>
       </template>
     </div>
@@ -45,7 +50,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { strings } from '../strings'
 import type { Schedule } from '../types'
 import ParamSlider from './ParamSlider.vue'
@@ -90,8 +95,15 @@ const rows = computed(() => {
   ]
 })
 
+// Follows the slider while it moves, before the strip has the value.
+const offset = ref(props.schedule.sunset_offset)
+watch(
+  () => props.schedule.sunset_offset,
+  (next) => (offset.value = next),
+)
+
 const offsetText = computed(() => {
-  const minutes = props.schedule.sunset_offset
+  const minutes = offset.value
   if (!minutes) return strings.exactlySunset
   return minutes < 0 ? strings.beforeSunset(-minutes) : strings.afterSunset(minutes)
 })

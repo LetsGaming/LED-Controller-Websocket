@@ -303,4 +303,15 @@ describe('StripView schedule', () => {
     await press(wrapper, strings.schedule)
     expect(wrapper.text()).toContain('The strip did not answer')
   })
+
+  it('keeps a half-typed time when a brightness command fails', async () => {
+    const wrapper = await show({ schedule: { ...schedule, off_time: '23:00' } })
+    api.setBrightness.mockRejectedValue(await failure())
+    const time = wrapper.get<HTMLInputElement>('input[type="time"]')
+    time.element.value = '01:00'
+    await time.trigger('input')
+    await slide(wrapper, strings.brightness, 90)
+    expect(wrapper.get<HTMLInputElement>('input[type="time"]').element).toBe(time.element)
+    expect(time.element.value).toBe('01:00')
+  })
 })

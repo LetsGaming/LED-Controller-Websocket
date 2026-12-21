@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { strings } from '../strings'
 import type { Schedule } from '../types'
 import ScheduleSettings from './ScheduleSettings.vue'
@@ -19,7 +19,12 @@ const press = (wrapper: Wrapper, group: string, label: string) =>
 const times = (wrapper: Wrapper) => wrapper.findAll<HTMLInputElement>('input[type="time"]')
 
 describe('ScheduleSettings', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
   afterEach(() => {
+    vi.useRealTimers()
     document.body.innerHTML = ''
   })
 
@@ -70,10 +75,50 @@ describe('ScheduleSettings', () => {
     const [input] = times(wrapper)
     input.element.value = ''
     await input.trigger('change')
+    vi.runAllTimers()
     expect(wrapper.emitted('change')).toBeUndefined()
     input.element.value = '01:30'
     await input.trigger('change')
+    vi.runAllTimers()
     expect(wrapper.emitted('change')).toEqual([[{ off_time: '01:30' }]])
+  })
+
+  const type = async (input: ReturnType<typeof times>[number], value: string) => {
+    input.element.value = value
+    await input.trigger('input')
+    await input.trigger('change')
+  }
+
+  it('sends only the last value of a time that is typed part by part', async () => {
+    const wrapper = open({ off_time: '23:00' })
+    const [input] = times(wrapper)
+    await type(input, '01:00')
+    vi.advanceTimersByTime(500)
+    await type(input, '01:30')
+    expect(wrapper.emitted('change')).toBeUndefined()
+    vi.advanceTimersByTime(1000)
+    expect(wrapper.emitted('change')).toEqual([[{ off_time: '01:30' }]])
+  })
+
+  it.each([
+    ['leaves the field', (input: ReturnType<typeof times>[number]) => input.trigger('blur')],
+    ['presses Enter', (input: ReturnType<typeof times>[number]) => input.trigger('keydown', { key: 'Enter' })],
+  ])('sends a typed time at once when the user %s', async (_name, finish) => {
+    const wrapper = open({ off_time: '23:00' })
+    const [input] = times(wrapper)
+    await type(input, '01:30')
+    await finish(input)
+    expect(wrapper.emitted('change')).toEqual([[{ off_time: '01:30' }]])
+    vi.runAllTimers()
+    expect(wrapper.emitted('change')).toHaveLength(1)
+  })
+
+  it('shows a new value in a focused field that is not being edited', async () => {
+    const wrapper = open({ off_time: '23:00' })
+    const [input] = times(wrapper)
+    input.element.focus()
+    await wrapper.setProps({ schedule: { ...schedule, off_time: '22:00' } })
+    expect(input.element.value).toBe('22:00')
   })
 
   it('does not overwrite a time that is being edited', async () => {
@@ -81,6 +126,7 @@ describe('ScheduleSettings', () => {
     const [input] = times(wrapper)
     input.element.focus()
     input.element.value = '01:00'
+    await input.trigger('input')
     await wrapper.setProps({ schedule: { ...schedule, off_time: '22:00' } })
     expect(input.element.value).toBe('01:00')
     input.element.blur()
@@ -94,6 +140,15 @@ describe('ScheduleSettings', () => {
     [45, strings.afterSunset(45)],
   ])('describes an offset of %i minutes', (sunset_offset, text) => {
     expect(open({ on_at_sunset: true, sunset_offset }).text()).toContain(text)
+  })
+
+  it('describes the offset while the slider moves', async () => {
+    const wrapper = open({ on_at_sunset: true })
+    const range = wrapper.get<HTMLInputElement>('input[type="range"]')
+    range.element.value = '-45'
+    await range.trigger('input')
+    expect(wrapper.text()).toContain(strings.beforeSunset(45))
+    expect(wrapper.emitted('change')).toBeUndefined()
   })
 
   it('sends the offset', async () => {

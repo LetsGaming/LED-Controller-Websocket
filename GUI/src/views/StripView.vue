@@ -41,7 +41,7 @@
           </fieldset>
 
           <div v-if="state?.schedule" class="led-column">
-            <ScheduleSettings :key="revision" :schedule="state.schedule" @change="schedule" />
+            <ScheduleSettings :key="scheduleRevision" :schedule="state.schedule" @change="schedule" />
             <InlineMessage v-if="error?.area === 'schedule'" :text="error.text" />
           </div>
         </div>
@@ -90,6 +90,7 @@ const state = computed(() => (hasValue.value ? strip.value!.state : null))
 
 const error = ref<{ area: Area; text: string } | null>(null)
 const { revision, root, remount } = useRemount()
+const scheduleRevision = ref(0)
 
 async function read(): Promise<void> {
   await store.refreshOne(id)
@@ -119,7 +120,7 @@ const brightness = async (value: number) => {
   if (!(await command('brightness', () => store.setBrightness(id, value)))) await remount()
 }
 const schedule = async (changes: Partial<Schedule>) => {
-  if (!(await command('schedule', () => store.setSchedule(id, changes)))) await remount()
+  if (!(await command('schedule', () => store.setSchedule(id, changes)))) await remount(scheduleRevision)
 }
 const light = (effect: string, params: Record<string, unknown>) =>
   command('light', () => store.startEffect(id, effect, params))

@@ -1,14 +1,29 @@
 <template>
-  <input ref="input" type="time" class="time" :aria-label="label" :disabled="disabled" @blur="show" @change="send" />
+  <input
+    ref="input"
+    type="time"
+    class="time"
+    :aria-label="label"
+    :disabled="disabled"
+    @input="editing = true"
+    @change="schedule"
+    @blur="finish"
+    @keydown.enter="finish"
+  />
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+
+// A desktop browser reports each typed part as a change. A phone picker reports one, and keeps the focus.
+const SEND_DELAY_MS = 1000
 
 const props = defineProps<{ label: string; value: string; disabled?: boolean }>()
 const emit = defineEmits<{ commit: [value: string] }>()
 
 const input = ref<HTMLInputElement>()
+const editing = ref(false)
+let timer: ReturnType<typeof setTimeout> | undefined
 
 // Not a :value binding: that would overwrite the field while the user types.
 function show(): void {
@@ -16,15 +31,30 @@ function show(): void {
 }
 
 function send(): void {
+  clearTimeout(timer)
+  timer = undefined
+  editing.value = false
+  emit('commit', input.value!.value)
+}
+
+function schedule(): void {
+  clearTimeout(timer)
   // An unfinished time reads as empty.
-  if (input.value!.value) emit('commit', input.value!.value)
+  timer = input.value!.value ? setTimeout(send, SEND_DELAY_MS) : undefined
+}
+
+function finish(): void {
+  if (timer) return send()
+  editing.value = false
+  show()
 }
 
 onMounted(show)
+onBeforeUnmount(() => clearTimeout(timer))
 watch(
   () => props.value,
   () => {
-    if (document.activeElement !== input.value) show()
+    if (!editing.value) show()
   },
 )
 </script>
