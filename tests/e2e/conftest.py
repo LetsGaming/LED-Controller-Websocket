@@ -49,6 +49,8 @@ class Stack:
         config = json.loads((self.client_dir / "config_structure.json").read_text())
         config["websocket"] |= {"server_address": "127.0.0.1", "server_port": str(port)}
         config["sunset_provider"] = {"disable_provider": True}
+        # One watt-hour per second, so that a test sees the counted energy grow.
+        config["power"] = {"idle_watts": 3600, "white_watts": 7200}
         (self.client_dir / "config.json").write_text(json.dumps(config))
         self._start_client()
 
@@ -56,6 +58,13 @@ class Stack:
         self._kill_client()
         self._wait(lambda: not self.hub.strips(), "old strip is still listed")
         self._start_client()
+
+    def terminate_client(self):
+        """Stops the client as systemd does and returns its exit code."""
+        self.client.terminate()
+        code = self.client.wait(timeout=TIMEOUT)
+        self.client = None
+        return code
 
     def request(self, method, path, body=None):
         request = urllib.request.Request(

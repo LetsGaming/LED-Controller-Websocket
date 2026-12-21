@@ -246,7 +246,7 @@ def test_turning_on_starts_exactly_one_animation(controller, monkeypatch, comman
     controller.set_power(False)
     started = []
     start = controller._start_animation
-    monkeypatch.setattr(controller, "_start_animation", lambda name, args: (started.append(name), start(name, args)))
+    monkeypatch.setattr(controller, "_start_animation", lambda name, *args: (started.append(name), start(name, *args)))
     command(controller)
     assert len(started) == 1
 
@@ -528,3 +528,51 @@ def test_white_limit_follows_a_brightness_change(controller):
     assert pixels(controller)[0] == Color(255, 255, 255)
     controller.set_brightness(255)
     assert pixels(controller)[0] == Color(127, 127, 127)
+
+
+def test_white_from_before_an_update_is_the_remembered_colour(make_controller, state_path):
+    write(state_path, {"version": 2, "on": False, "brightness": 90, "effect": "white", "args": {},
+                       "last_event_at": None})
+    controller = make_controller()
+    controller.start_effect("blink", None)
+    assert controller.state()["rgb_color"] == [255, 255, 255]
+
+
+def test_plain_colour_from_before_an_update_is_the_remembered_colour(make_controller, state_path):
+    write(state_path, {"version": 2, "on": False, "brightness": 90, "effect": "rainbow_cycle", "args": {},
+                       "last_event_at": None, "memory": {"custom_color": {"red": 1, "green": 2, "blue": 3}}})
+    controller = make_controller()
+    controller.start_effect("blink", None)
+    assert controller.state()["rgb_color"] == [1, 2, 3]
+
+
+def test_random_bounce_keeps_its_colour_when_a_setting_changes(controller):
+    controller.start_effect("random_bounce", None)
+    first = controller._animation
+    controller.start_effect("random_bounce", {"speed": 80})
+    assert controller._animation is not first
+    assert controller._animation.color == first.color
+
+
+def test_random_bounce_picks_a_new_colour_when_selected_again(controller, monkeypatch):
+    values = iter(range(1, 100))
+    monkeypatch.setattr("random.randint", lambda low, high: next(values))
+    controller.start_effect("random_bounce", None)
+    first = controller._animation.color
+    controller.start_effect("rainbow_cycle", None)
+    controller.start_effect("random_bounce", None)
+    assert controller._animation.color != first
+
+
+@pytest.mark.parametrize("command", [
+    lambda c: c.start_effect("rainbow_cycle", None),
+    lambda c: c.set_power(True),
+    lambda c: c.set_brightness(10),
+    lambda c: c.set_range({"first": 1, "last": 2, "color": [1, 2, 3]}),
+])
+def test_no_command_draws_after_close(controller, command):
+    controller.close()
+    with pytest.raises(RuntimeError):
+        command(controller)
+    assert controller.animation_thread is None
+    assert controller.snapshot()["on"] is False

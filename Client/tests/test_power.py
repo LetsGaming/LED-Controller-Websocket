@@ -1,4 +1,6 @@
 import logging
+import threading
+import time
 
 import pytest
 from rpi_ws281x import Adafruit_NeoPixel, Color
@@ -113,3 +115,29 @@ def test_broken_saved_energy_keeps_the_rest(energy, make_controller, state_path)
     snapshot = make_controller().snapshot()
     assert snapshot["brightness"] == 90
     assert snapshot["energy_wh"] == pytest.approx(0, abs=0.1)
+
+
+def test_meter_keeps_running_after_a_failure(controller, monkeypatch, caplog):
+    calls = []
+    sample = controller._meter.sample
+
+    def failing_twice():
+        calls.append(1)
+        if len(calls) <= 2:
+            raise RuntimeError("boom")
+        sample()
+
+    monkeypatch.setattr(controller._meter, "sample", failing_twice)
+    deadline = time.monotonic() + 5
+    while len(calls) < 4 and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert len(calls) >= 4 and controller._meter_thread.is_alive()
+    assert caplog.text.count("The power meter failed") == 1
+
+
+def test_first_reading_is_an_average_soon_after_the_start(make_controller, monkeypatch):
+    monkeypatch.setattr("led.controller.FIRST_REPORT_SECONDS", 0.0)
+    controller = make_controller()
+    reported = threading.Event()
+    controller.on_change = reported.set
+    assert reported.wait(timeout=5)

@@ -57,5 +57,6 @@ def make_controller(strip_config, state_path, monkeypatch):
     yield make
     for controller in controllers:
         controller.on_change = None
-        controller.set_power(False)
+        if not controller._closed.is_set():
+            controller.set_power(False)
         controller.close()

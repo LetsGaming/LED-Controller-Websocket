@@ -65,10 +65,11 @@ class SunsetProvider:
                 LOGGER.exception("The schedule failed")
             time.sleep(TICK_SECONDS)
 
-    def tick(self, now: datetime) -> None:
+    def tick(self, now: datetime, lookup: bool = True) -> None:
+        """Without lookup, a sunset that is not known yet is not asked for, so the call cannot block."""
         if not self._enabled:
             return
-        event = latest_event(now.astimezone(self._time_zone), self._on_at, self._off_at)
+        event = latest_event(now.astimezone(self._time_zone), lambda day: self._on_at(day, lookup), self._off_at)
         if event is None:
             return
         moment, on = event
@@ -85,11 +86,17 @@ class SunsetProvider:
         if self._get_last_event_at() == stored:
             self._set_last_event_at(moment.isoformat())
 
-    def _on_at(self, day: date) -> datetime | None:
+    def _on_at(self, day: date, lookup: bool) -> datetime | None:
         if not self._on_at_sunset:
             return self._local(day, self._on_time)
-        sunset = self._sunset(day)
-        return None if sunset is None else sunset + self._offset
+        sunset = self._sunset(day) if lookup else self._sunsets.get(day)
+        if sunset is None:
+            return None
+        moment = sunset + self._offset
+        # An offset that carries the turn-on past the turn-off would leave the strip on for a day.
+        days = (sunset.date(), sunset.date() + timedelta(days=1))
+        next_off = min((off for off in map(self._off_at, days) if off is not None and off > sunset), default=None)
+        return None if next_off is not None and next_off <= moment else moment
 
     def _off_at(self, day: date) -> datetime | None:
         return self._local(day, self._off_time)

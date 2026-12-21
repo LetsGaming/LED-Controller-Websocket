@@ -40,6 +40,8 @@ from utils.utils import WhiteLimit, clamp_channel
 
 MAX_BRIGHTNESS = 255
 REPORT_SECONDS = 30
+# The reading at the start is one sample, taken before the restored effect has drawn.
+FIRST_REPORT_SECONDS = 2
 # Rare, to spare the SD card. A power cut loses at most this much counted energy.
 ENERGY_SAVE_SECONDS = 300
 DEFAULT_EFFECT = "custom_color"
@@ -120,12 +122,12 @@ class LEDController():
         white_load = LIMITED_WHITE_LOAD if self._white_limit else 1.0
         model = PowerModel(strip_config["LED_COUNT"], power_config, white_load)
         self._meter = PowerMeter(self.strip, model, 0.0)
+        self._closed = threading.Event()
 
         # Start with a startup animation and then clearing the strip
         self.run_startup_animation(self.strip_config["LED_BRIGHTNESS"])
         self._restore()
         self._power = self._meter.report()
-        self._closed = threading.Event()
         self._meter_thread = threading.Thread(target=self._run_meter, daemon=True)
         self._meter_thread.start()
 
@@ -176,6 +178,7 @@ class LEDController():
         if brightness is not None:
             _check_brightness(brightness)
         with self._lock:
+            self._check_open()
             given = {} if args is None else args
             keys = _color_keys(name)
             if isinstance(given, dict):
@@ -184,12 +187,14 @@ class LEDController():
             else:
                 args = given
             complete = validate_args(name, args)
+            # A changed setting restarts the effect, which must not look like a new one.
+            running = self._animation if self._on and name == self._effect else None
             self._stop_animation()
             previous = self._brightness
             if brightness is not None:
                 self._apply_brightness(brightness)
             try:
-                self._start_animation(name, complete)
+                self._start_animation(name, complete, running)
             except Exception:
                 self._apply_brightness(previous)
                 raise
@@ -206,11 +211,9 @@ class LEDController():
     def set_range(self, command: object) -> None:
         command = ranges.validate(command, self.strip_config["LED_COUNT"])
         with self._lock:
+            self._check_open()
             before = [] if command["clear"] else self._ranges
-            painted = ranges.paint(before, command["first"], command["last"], command["color"])
-            if len(painted) > ranges.MAX_RANGES:
-                raise CatalogueError(f"A strip holds at most {ranges.MAX_RANGES} separate ranges")
-            self._ranges = painted
+            self._ranges = ranges.paint(before, command["first"], command["last"], command["color"])
             # A still picture is drawn over without clearing first, so the strip does not flash dark.
             if self._on and self._effect in STATIC_EFFECTS and self.animation_thread is not None:
                 self.animation_thread.join()
@@ -226,6 +229,7 @@ class LEDController():
         if not isinstance(on, bool):
             raise CatalogueError("The power state must be true or false")
         with self._lock:
+            self._check_open()
             if on == self._on and not (on and self._effect is None):
                 return
             if on:
@@ -239,6 +243,7 @@ class LEDController():
     def set_brightness(self, value: int) -> None:
         _check_brightness(value)
         with self._lock:
+            self._check_open()
             if self._on:
                 self._change_brightness(value)
             else:
@@ -265,7 +270,8 @@ class LEDController():
             self._save()
 
     def _run_meter(self):
-        report_at = time.monotonic() + REPORT_SECONDS
+        report_at = time.monotonic() + FIRST_REPORT_SECONDS
+        failed = False
         save_at = time.monotonic() + ENERGY_SAVE_SECONDS
         # Random intervals, so that a blinking effect is not always sampled in the same phase.
         while not self._closed.wait(random.uniform(0.1, 0.3)):
@@ -279,19 +285,29 @@ class LEDController():
                     save_at += ENERGY_SAVE_SECONDS
                     with self._lock:
                         self._save()
+                failed = False
             except Exception:
-                LOGGER.exception("The power meter failed")
-                return
+                # Once for each run of failures: this loop repeats several times per second.
+                if not failed:
+                    LOGGER.exception("The power meter failed")
+                failed = True
 
     def set_schedule(self, changes: object) -> None:
         changes = validate_changes(changes)
         with self._lock:
+            self._check_open()
             if self._provider is None:
                 raise CatalogueError("This strip has no schedule: set a valid time_zone in its config")
-            schedule = self._schedule | changes
-            if schedule == self._schedule:
+            if self._schedule | changes == self._schedule:
                 return
-            self._schedule = self._saved_schedule = schedule
+        # A switch that is due under the old settings comes first: the change marks it as done.
+        # Outside the lock, because the switch notifies the listener.
+        try:
+            self._provider.tick(datetime.now(timezone.utc), lookup=False)
+        except Exception:
+            LOGGER.exception("The schedule failed")
+        with self._lock:
+            self._schedule = self._saved_schedule = self._schedule | changes
             # Marks all past times as done, so that a change never switches the strip at once.
             self._last_event_at = datetime.now(timezone.utc).isoformat()
             self._provider.apply(self._schedule)
@@ -356,6 +372,11 @@ class LEDController():
             state["schedule"] = dict(self._schedule)
         return state
 
+    def _check_open(self):
+        # A command can still arrive while the process exits.
+        if self._closed.is_set():
+            raise RuntimeError("The controller is closed")
+
     def _remembered(self, name: str) -> dict:
         saved = self._memory.get(name) if isinstance(name, str) else None
         if not isinstance(saved, dict):
@@ -368,6 +389,14 @@ class LEDController():
                 continue
             valid[key] = value
         return valid
+
+    def _color_from_before(self) -> list | None:
+        # A state file from before the colour was stored: the best match is what the strip last showed plain.
+        if self._effect == "white":
+            return [MAX_BRIGHTNESS] * 3
+        plain = self._remembered(DEFAULT_EFFECT)
+        keys = COLOR_KEYS["one"]
+        return [plain[key] for key in keys] if all(key in plain for key in keys) else None
 
     def _turn_on(self):
         name, args = self._effect, self._args
@@ -393,10 +422,12 @@ class LEDController():
         else:
             self.strip.show()
 
-    def _start_animation(self, name: str, args: dict):
+    def _start_animation(self, name: str, args: dict, running=None):
         extra = {"ranges": copy.deepcopy(self._ranges)} if name == "ranges" else {}
         strip = WhiteLimit(self.strip) if self._white_limit else self.strip
         animation = EFFECT_CLASSES[name](strip, **args, **extra)
+        if running is not None and hasattr(animation, "resume_from"):
+            animation.resume_from(running)
         thread = threading.Thread(target=animation.start, daemon=True)
         thread.start()
         # Only a started thread can be joined.
@@ -434,6 +465,8 @@ class LEDController():
                     self._color = [self._args[key] for key in keys]
             except CatalogueError as error:
                 LOGGER.error("Discarding the saved effect: %s", error)
+        if self._color is None:
+            self._color = self._color_from_before()
         self._last_event_at = state["last_event_at"]
         self._on = state["on"]
         if self._on:

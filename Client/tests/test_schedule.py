@@ -418,3 +418,50 @@ def test_saving_unchanged_values_does_not_skip_a_due_time(scheduled):
     controller = scheduled()
     controller.set_schedule({"on_time": "18:00", "enabled": True})
     assert controller.get_last_event_at() is None
+
+
+JUNE = date(2026, 6, 21)
+
+
+def summer(monkeypatch, sunset_utc, offset, off_time):
+    serve(monkeypatch, sunset_utc)
+    device = Device(at(12, day=JUNE).isoformat())
+    provider = device.provider(SUNSET_CONFIG)
+    provider.apply(settings(on_at_sunset=True, on_time="", sunset_offset=offset, off_time=off_time))
+    return device, provider
+
+
+def test_an_offset_past_the_turn_off_time_does_not_turn_on(monkeypatch):
+    # Sunset at 21:33, so the turn-on would come at 23:33.
+    device, provider = summer(monkeypatch, "19:33:00", 120, "23:00")
+    provider.tick(at(23, 0, day=JUNE))
+    provider.tick(at(23, 40, day=JUNE))
+    assert device.calls == [False]
+
+
+def test_an_offset_past_midnight_does_not_turn_on_after_the_turn_off(monkeypatch):
+    # Sunset at 22:30, so the turn-on would come at 00:30 of the next day.
+    device, provider = summer(monkeypatch, "20:30:00", 120, "00:00")
+    provider.tick(at(0, 40, day=JUNE + timedelta(days=1)))
+    assert device.calls == [False]
+
+
+def test_an_offset_before_the_turn_off_time_turns_on(monkeypatch):
+    device, provider = summer(monkeypatch, "19:33:00", 60, "00:00")
+    provider.tick(at(22, 40, day=JUNE))
+    assert device.calls == [True]
+
+
+def test_a_time_due_in_this_minute_still_fires_after_a_change(scheduled):
+    controller = scheduled(CONFIG | {"turn_on_time": clock(timedelta()), "turn_off_time": ""})
+    controller.set_schedule({"off_time": "01:23"})
+    assert controller.state()["on"] is True
+
+
+def test_a_change_does_not_wait_for_the_network(scheduled, monkeypatch):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("network access")
+
+    controller = scheduled(SUNSET_CONFIG)
+    monkeypatch.setattr(requests, "get", forbidden)
+    controller.set_schedule({"sunset_offset": 30})

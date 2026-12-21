@@ -87,19 +87,19 @@ def test_bad_command_changes_nothing(controller, bad):
     assert controller.snapshot()["ranges"] == []
 
 
-def test_too_many_ranges_are_refused(strip_config, make_controller):
+def test_a_long_strip_holds_a_range_for_every_second_led(strip_config, make_controller):
     strip_config["LED_COUNT"] = 300
     controller = make_controller()
-    for index in range(100):
-        controller.set_range(command(2 * index + 1, 2 * index + 1))
-    with pytest.raises(CatalogueError):
-        controller.set_range(command(250, 250))
-    assert len(controller.snapshot()["ranges"]) == 100
+    controller.set_range(command(1, 300))
+    for index in range(150):
+        controller.set_range(command(2 * index + 2, 2 * index + 2, BLACK))
+    assert len(controller.snapshot()["ranges"]) == 150
+    assert len(make_controller().snapshot()["ranges"]) == 150
 
 
 @pytest.mark.parametrize("broken", [
     "x", [1], [[1, 2, 3]], [[0, 2, 1, 1, 1]], [[3, 2, 1, 1, 1]], [[1, 2, 1, 1, 256]], [[1, 2, 1, 1, True]],
-    [[1, 1, 1, 1, 1]] * 101,
+    [[1, 1, 1, 1, 1]] * 2, [[4, 5, 1, 1, 1], [1, 2, 1, 1, 1]],
 ])
 def test_broken_saved_ranges_keep_the_rest(broken, make_controller, state_path):
     state_store.save(state_path, {"version": 2, "on": False, "brightness": 90, "effect": None, "args": {},

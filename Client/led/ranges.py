@@ -1,8 +1,6 @@
 """Parts of the strip with their own colors. A range is [first, last, red, green, blue], counted from 1."""
 from led.catalogue import CHANNEL_MAX, CatalogueError
 
-MAX_RANGES = 100
-
 
 def _is_int(value: object, low: int, high: int) -> bool:
     return type(value) is int and low <= value <= high
@@ -49,7 +47,6 @@ def paint(ranges: list, first: int, last: int, color: list) -> list:
 def is_valid(ranges: object) -> bool:
     return (
         isinstance(ranges, list)
-        and len(ranges) <= MAX_RANGES
         and all(
             isinstance(item, list)
             and len(item) == 5
@@ -60,4 +57,6 @@ def is_valid(ranges: object) -> bool:
             and _is_color(item[2:])
             for item in ranges
         )
+        # In order and apart, as paint() leaves them. Their number then cannot exceed the LEDs.
+        and all(before[1] < after[0] for before, after in zip(ranges, ranges[1:]))
     )

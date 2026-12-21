@@ -1,3 +1,10 @@
+import json
+import sys
+import time
+
+import pytest
+
+
 def test_commands_over_http_and_state_survives_a_client_restart(stack):
     [strip] = stack.request("GET", "/led/strips")["data"]
     assert strip["name"] == "e2e"
@@ -27,3 +34,14 @@ def test_commands_over_http_and_state_survives_a_client_restart(stack):
     # Live readings, which depend on the moment of the sample.
     assert after["state"].pop("power").keys() == before["state"].pop("power").keys()
     assert after == before
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows ends the process without a signal")
+def test_sigterm_saves_the_counted_energy(stack):
+    [strip] = stack.request("GET", "/led/strips")["data"]
+    stack.request("POST", f"/led/strips/{strip['id']}/power", {"on": True})
+    state_file = stack.client_dir / "saved_animation.json"
+    before = json.loads(state_file.read_text())["energy_wh"]
+    time.sleep(1.5)
+    assert stack.terminate_client() == 0
+    assert json.loads(state_file.read_text())["energy_wh"] > before + 1

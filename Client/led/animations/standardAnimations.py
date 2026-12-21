@@ -139,6 +139,9 @@ class Random_Bounce(Animation):
         self.position = 0
         self.direction = 1
 
+    def resume_from(self, previous):
+        self.color, self.position, self.direction = previous.color, previous.position, previous.direction
+
     def _color_bounce(self):
         try:
             num_pixels = self.strip.numPixels()

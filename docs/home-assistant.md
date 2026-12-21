@@ -64,7 +64,7 @@ The controls are on the device page of the strip, under Configuration:
 | `Schedule` | Turns the schedule on or off |
 | `Turn on at sunset` | On: the strip turns on at sunset. Off: it uses `Turn on time` |
 | `Turn on time` | `HH:MM`. Empty: it never turns on by itself |
-| `Sunset offset` | -120 to 120 minutes. Negative is before sunset |
+| `Sunset offset` | -120 to 120 minutes. Negative is before sunset. On a day when the offset moves the turn-on to the turn-off time or later, the strip does not turn on |
 | `Turn off time` | `HH:MM`. Empty: it never turns off by itself |
 
 A change applies from the next scheduled time and never switches the strip at once. The times use the time zone from the [client settings](../Client/readme.md#sunset_provider). A strip without a valid time zone there, or with an older client, has no schedule controls.
@@ -140,7 +140,7 @@ In an automation, add the action `Set LED range` and fill in the form:
 | `Color` | Color of the range. Black turns it off |
 | `Clear all first` | Turns all other LEDs off |
 
-Each action paints only its range, so one automation per status works. The strip switches to the effect `Static: Ranges` and turns on. The ranges survive restarts. After another effect, select `Static: Ranges` to see them again. Brightness applies to the whole strip, and a strip holds at most 100 separate ranges.
+Each action paints only its range, so one automation per status works. The strip switches to the effect `Static: Ranges` and turns on. The ranges survive restarts. After another effect, select `Static: Ranges` to see them again. Brightness applies to the whole strip.
 
 A range that ends past the last LED is rejected, and the log of the server says so.
 
@@ -153,7 +153,7 @@ HA lets only administrators publish MQTT messages. A dashboard button that runs 
 | `Power` | Estimated draw in W, averaged over the last 30 seconds |
 | `Energy` | Estimated total in kWh. Add it to the Energy dashboard of HA as an individual device |
 
-The values are an estimate from the colours on the strip, not a measurement. They count the whole time the client runs, also while the lights are off or the server is unreachable. Time without power on the Pi is not counted, and a power cut can lose the last 5 minutes.
+The values are an estimate from the colours on the strip, not a measurement. They count the whole time the client runs, also while the lights are off or the server is unreachable. Time without power on the Pi is not counted, and a power cut can lose the last 5 minutes. In the first hours of a new strip, while the total is below about 4 Wh, HA can read that loss as a meter reset and count up to 4 Wh twice.
 
 The built-in figures were [measured](power.md) on a WS2812B strip with a Pi Zero 2 W. Your setup MAY need [calibration](../Client/readme.md#power).
 
