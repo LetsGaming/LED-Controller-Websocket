@@ -100,6 +100,7 @@ Update the server and every Pi to the same version. Versions, rollback, file loc
 Use this project on a trusted LAN only. Never forward port 5000 or 8888 to the internet.
 
 - There is no authentication, no encryption and no rate limit. Each device on the network can control every strip.
-- The server does not check the `Host` header. A hostile web page that you open in a browser on your network could use DNS rebinding to control the lights.
+- By default the server does not check the `Host` header. A hostile web page that you open in a browser on your network could then use DNS rebinding to control the lights. This default is an accepted risk: a check that is on would need the names of each install.
+- To close that gap, list every name and address under which you open the GUI in `api.allowed_hosts` of the [server config](../Server/README.md#configuration), for example `["192.168.2.10", "pi.local"]`, and restart the server. A request under any other name gets `403 forbidden_host`. If the GUI then answers 403, the name in your address bar is missing from the list. This does not add a login: each device on the network can still control every strip.
 - `allowed_origins` limits which web pages may call the API from a browser (CORS). It is not access control.
 - The hub refuses WebSocket connections that send an `Origin` header, so a web page cannot register as a strip. Any other program on the network can.

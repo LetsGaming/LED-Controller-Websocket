@@ -565,3 +565,42 @@ def test_bad_range_is_not_sent(client, hub, body):
     response = client.post("/led/strips/a/range", json=body)
     assert (response.status_code, response.get_json()["error"]["code"]) == (400, "invalid_args")
     assert hub.sent == []
+
+
+def test_every_host_name_is_accepted_by_default(client):
+    assert client.get("/led/strips", headers={"Host": "evil.example"}).status_code == 200
+
+
+@pytest.fixture
+def guarded(hub):
+    hosts = server_app._allowed_hosts({"allowed_hosts": ["LED.local", "192.168.2.10", "::1"]})
+    return server_app.create_app(StripService(hub), [], allowed_hosts=hosts).test_client()
+
+
+@pytest.mark.parametrize("host", ["led.local", "Led.Local:5000", "led.local.", "192.168.2.10:5000", "[::1]:5000"])
+def test_a_listed_host_name_is_accepted(guarded, host):
+    assert guarded.get("/led/strips", headers={"Host": host}).status_code == 200
+
+
+@pytest.mark.parametrize("host", ["evil.example", "led.local.evil.example", "192.168.2.11", "[::2]:5000"])
+def test_an_unlisted_host_name_is_refused(guarded, host):
+    response = guarded.post("/led/strips/a/power", json={"on": True}, headers={"Host": host})
+    assert response.status_code == 403
+    assert response.get_json()["error"]["code"] == "forbidden_host"
+
+
+@pytest.mark.parametrize("value", ["led.local", [1], [""], None])
+def test_invalid_allowed_hosts_turn_the_check_off(value, caplog):
+    assert server_app._allowed_hosts({"allowed_hosts": value}) == []
+    assert "allowed_hosts" in caplog.text
+
+
+def test_main_passes_the_allowed_hosts(monkeypatch, tmp_path):
+    Recorder(monkeypatch, tmp_path, b'{"api": {"allowed_hosts": ["led.local"]}}')
+    created = []
+    create = server_app.create_app
+    monkeypatch.setattr(
+        server_app, "create_app", lambda *args, **kwargs: created.append(kwargs) or create(*args, **kwargs)
+    )
+    server_app.main()
+    assert created[0]["allowed_hosts"] == ["led.local"]

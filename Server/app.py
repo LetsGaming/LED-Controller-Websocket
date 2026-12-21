@@ -78,14 +78,27 @@ def _add_web_routes(app: Flask, web_dir: str) -> None:
                 app.add_url_rule("/", endpoint="web:", view_func=view)
 
 
+def _host_name(host: str) -> str:
+    if host.startswith("["):
+        return host[1:].partition("]")[0].lower()
+    return host.partition(":")[0].rstrip(".").lower()
+
+
 def create_app(
     service: StripService,
     allowed_origins: list[str],
     web_dir: str | None = None,
     bridge: MqttBridge | None = None,
+    allowed_hosts: list[str] | None = None,
 ) -> Flask:
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = MAX_BODY_BYTES
+    if allowed_hosts:
+        # Against DNS rebinding: a hostile page reaches the server under its own host name.
+        @app.before_request
+        def _check_host():
+            if _host_name(request.host) not in allowed_hosts:
+                return _error(403, "forbidden_host", "This host name is not in allowed_hosts")
     CORS(app, origins=allowed_origins)
     app.register_blueprint(create_led_blueprint(service, bridge))
     app.add_url_rule("/favicon.ico", view_func=_favicon)
@@ -139,6 +152,14 @@ def _allowed_origins(api: dict) -> list[str]:
     if isinstance(origins, list) and all(isinstance(origin, str) for origin in origins):
         return [origin for origin in origins if _is_pattern(origin)]
     LOGGER.warning("Invalid allowed_origins in config.json, allowing none")
+    return []
+
+
+def _allowed_hosts(api: dict) -> list[str]:
+    hosts = api.get("allowed_hosts", [])
+    if isinstance(hosts, list) and all(isinstance(host, str) and host for host in hosts):
+        return [host.strip("[]").rstrip(".").lower() for host in hosts]
+    LOGGER.warning("Invalid allowed_hosts in config.json, the Host check is off")
     return []
 
 
@@ -219,7 +240,9 @@ def main() -> None:
     try:
         service = StripService(hub)
         bridge = _start_bridge(config, hub, service)
-        app = create_app(service, _allowed_origins(api), os.path.join(ROOT_DIR, "web"), bridge)
+        app = create_app(
+            service, _allowed_origins(api), os.path.join(ROOT_DIR, "web"), bridge, allowed_hosts=_allowed_hosts(api)
+        )
         app.run(host="0.0.0.0", port=_port(api, DEFAULT_API_PORT))
     finally:
         if bridge is not None:

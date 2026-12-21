@@ -1,6 +1,7 @@
 {
   "api": {
     "allowed_origins": [],
+    "allowed_hosts": [],
     "port": 5000
   },
   "websocket": {

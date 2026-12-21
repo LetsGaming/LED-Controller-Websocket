@@ -72,6 +72,7 @@ An error response is `{"error": {"code": str, "message": str}}`.
 |---|---|---|
 | 400 | `invalid_body` | wrong content type, or the body is not a JSON object |
 | 400 | `invalid_args` | unknown effect or argument, wrong type, or value out of range |
+| 403 | `forbidden_host` | the host name of the request is not in `api.allowed_hosts`. Only when that list is set |
 | 404 | `unknown_strip` | no connected strip has this ID |
 | 404 | `not_found` | no such route |
 | 405 | `method_not_allowed` | wrong method |

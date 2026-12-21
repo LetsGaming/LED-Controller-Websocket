@@ -32,6 +32,7 @@ The installer creates `config.json` from `config_structure.json`. In a clone, co
 |---|---|---|
 | `api.port` | `5000` | HTTP API port, all interfaces |
 | `api.allowed_origins` | `[]` | browser origins that may call the API, for example `http://localhost:5173`. An entry with regular expression characters is read as a pattern |
+| `api.allowed_hosts` | `[]` | names and addresses under which browsers may reach the server, without the port, for example `["192.168.2.10", "pi.local"]`. Empty turns the check off. See [Security](../docs/install.md#security-local-network-only) |
 | `websocket.port` | `8888` | strip hub port, all interfaces |
 | `mqtt.host` | `""` | address of the MQTT broker for [Home Assistant](../docs/home-assistant.md). Empty turns MQTT off |
 | `mqtt.port` | `1883` | broker port, no TLS |
