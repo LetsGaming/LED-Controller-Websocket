@@ -1,4 +1,5 @@
 import threading
+import time
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -8,7 +9,7 @@ import requests
 from led.catalogue import CatalogueError
 from led.schedule import from_config
 from led.state_store import load, save
-from utils.sunset_provider import SunsetProvider, latest_event
+from utils.sunset_provider import RETRY_SECONDS, SunsetProvider, latest_event
 
 ZONE = pytz.timezone("Europe/Berlin")
 TODAY = date(2026, 12, 7)
@@ -55,6 +56,12 @@ def network(monkeypatch):
         raise requests.ConnectionError("offline")
 
     monkeypatch.setattr(requests, "get", offline)
+
+
+class Clock:
+    def __init__(self, monkeypatch):
+        self.now = 1000.0
+        monkeypatch.setattr(time, "monotonic", lambda: self.now)
 
 
 def serve(monkeypatch, sunset_utc="15:55:00"):
@@ -172,13 +179,27 @@ def test_sunset_turns_on_and_is_cached(monkeypatch):
 
 
 def test_failed_sunset_lookup_is_retried(monkeypatch):
+    clock = Clock(monkeypatch)
     device = Device(at(23, day=YESTERDAY).isoformat())
     provider = device.provider(SUNSET_CONFIG)
     provider.tick(at(17))
     assert device.calls == []
     serve(monkeypatch)
-    provider.tick(at(17, 1))
+    clock.now += RETRY_SECONDS
+    provider.tick(at(17, 15))
     assert device.calls == [True]
+
+
+def test_failed_sunset_lookup_waits_before_the_next_request(monkeypatch):
+    clock = Clock(monkeypatch)
+    urls = record_requests(monkeypatch)
+    provider = Device().provider(SUNSET_CONFIG)
+    for minute in range(15):
+        provider.tick(at(17, minute))
+        clock.now += 60
+    assert len(urls) == 1
+    provider.tick(at(17, 15))
+    assert len(urls) == 2
 
 
 @pytest.mark.parametrize("answer", [{"results": "", "status": "INVALID_DATE"}, {}, []])

@@ -10,6 +10,8 @@ from utils.logger import LOGGER
 
 TICK_SECONDS = 60
 REQUEST_TIMEOUT = 10
+# After a failed lookup. Without it every tick would ask again, twice.
+RETRY_SECONDS = 15 * 60
 CLOCK_TOLERANCE = timedelta(days=1)
 LOCATION_URL = "https://ipinfo.io/json"
 SUNSET_URL = "https://api.sunrise-sunset.org/json?lat={}&lng={}&date={}&formatted=0"
@@ -51,6 +53,7 @@ class SunsetProvider:
         self._allow_lookups = allow_lookups is True
         self._location = None
         self._sunsets: dict[date, datetime] = {}
+        self._failed_at = None
 
         self.apply(from_config(sunset_config))
 
@@ -118,6 +121,8 @@ class SunsetProvider:
 
     def _sunset(self, day: date) -> datetime | None:
         if day not in self._sunsets:
+            if self._failed_at is not None and time.monotonic() - self._failed_at < RETRY_SECONDS:
+                return None
             try:
                 latitude, longitude = self._locate()
                 url = SUNSET_URL.format(latitude, longitude, day.isoformat())
@@ -125,7 +130,9 @@ class SunsetProvider:
                 sunset = datetime.fromisoformat(answer["results"]["sunset"]).astimezone(self._time_zone)
             except (requests.RequestException, ValueError, KeyError, TypeError) as error:
                 LOGGER.warning("Could not get the sunset time for %s: %s", day, error)
+                self._failed_at = time.monotonic()
                 return None
+            self._failed_at = None
             self._sunsets = {d: s for d, s in self._sunsets.items() if d >= day - timedelta(days=1)}
             self._sunsets[day] = sunset
             LOGGER.info("Sunset on %s: %s", day, sunset.strftime("%H:%M"))
