@@ -6,7 +6,7 @@
   "scripts": {
     "build": "vue-tsc && vite build",
     "test:unit": "vitest run",
-    "lint": "eslint .",
+    "lint": "eslint . && node scripts/design-lint.mjs",
     "dev": "vite",
     "preview": "vite preview"
   },

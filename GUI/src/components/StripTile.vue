@@ -8,9 +8,7 @@
       </span>
       <ColorBar :rgb="color" :label="color ? colorName(color) : undefined" />
     </button>
-    <span class="led-visually-hidden" role="status">{{
-      announcement && strings.stripFailed(strip.name, announcement)
-    }}</span>
+    <span class="led-visually-hidden" role="status">{{ spoken }}</span>
     <PowerButton
       :on="hasValue ? strip.state.on : null"
       :strip-name="strip.name"
@@ -39,6 +37,7 @@ const { hasValue, lines, announcement } = useStateLines(() => ({
   effect: props.strip.state.effect,
 }))
 const color = computed(() => (hasValue.value ? props.strip.state.rgb_color : null))
+const spoken = computed(() => announcement.value && strings.stripFailed(props.strip.name, announcement.value))
 </script>
 
 <style scoped>
