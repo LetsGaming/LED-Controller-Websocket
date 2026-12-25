@@ -695,6 +695,8 @@ apply_part() {
     was=$(service_state "$part")
     stop_service "$part"
   fi
+  # Stays until the new version passed its check, so that an interrupted run is checked by the next one.
+  if ((use_service)) && ((!first)) && [[ $was != inactive ]]; then : >"$root/.health-pending-$part"; fi
   swap_part "$part" .new
   rmdir -- "$dir/.new"
   if [[ ! -f $dir/.previous/VERSION ]]; then discard "$dir/.previous"; fi
@@ -712,8 +714,14 @@ apply_part() {
     return 0
   fi
   [[ $was != inactive ]] || return 0
+  verify_part "$part"
+}
 
+# Starts the service and returns the part to its previous version when the service does not stay up.
+verify_part() {
+  local part=$1 dir=$root/$1
   if start_service "$part" && stays_up "$part"; then
+    rm -f -- "$root/.health-pending-$part"
     return 0
   fi
   [[ -f $dir/.previous/VERSION ]] ||
@@ -721,6 +729,7 @@ apply_part() {
   echo "$part: the service does not stay up, rolling back" >&2
   stop_service "$part"
   restore_previous "$part"
+  rm -f -- "$root/.health-pending-$part"
   install_unit "$part"
   start_service "$part" || true
   die "$part: rolled back to $(<"$dir/VERSION"). Log: journalctl -u $(unit_name "$part")"
@@ -733,6 +742,7 @@ rollback_part() {
     stop_service "$part"
   fi
   restore_previous "$part"
+  rm -f -- "$root/.health-pending-$part"
   configure_part "$part"
   log "$part: restored $(<"$dir/VERSION")"
   if [[ $was != inactive ]] && ! { start_service "$part" && stays_up "$part"; }; then
@@ -1215,7 +1225,13 @@ main() {
   if [[ $command == client ]]; then check_client_config; fi
   if [[ " ${parts[*]} " == *" server "* ]]; then ensure_server_user; fi
   install_self
-  for part in "${current[@]}"; do configure_part "$part"; done
+  for part in "${current[@]}"; do
+    configure_part "$part"
+    if ((use_service)) && [[ -e $root/.health-pending-$part ]]; then
+      log "$part: the last update ended before its check, checking $(<"$root/$part/VERSION") now"
+      verify_part "$part"
+    fi
+  done
   for part in "${changed[@]}"; do apply_part "$part"; done
   created_dirs=()
   created_root=

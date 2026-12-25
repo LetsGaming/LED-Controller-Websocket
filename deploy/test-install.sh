@@ -153,7 +153,7 @@ assert_version() {
 
 assert_clean() {
   local left
-  left=$(find "$LED_ROOT" \( -name .new -o -name '.tmp.*' -o -name '.swap-*' -o -name '*.trash' \) -print)
+  left=$(find "$LED_ROOT" \( -name .new -o -name '.tmp.*' -o -name '.swap-*' -o -name '*.trash' -o -name '.health-pending-*' \) -print)
   [[ -z $left ]] || fail "left behind: $left"
 }
 
@@ -312,6 +312,23 @@ latest v3.0.0-bad
 if update; then fail "bad release was accepted"; fi
 assert_version "$client" v2.0.0
 [[ $(cat "$FAKE_STATE/client") == active ]] || fail "service not running after rollback"
+assert_clean
+
+echo "an update that ended before its check is checked by the next run"
+mkdir -p "$work/hangup"
+cat >"$work/hangup/sleep" <<'FAKE'
+#!/usr/bin/env bash
+# The terminal closes during the check of the new version.
+kill -HUP "$PPID"
+FAKE
+chmod +x "$work/hangup/sleep"
+if PATH=$work/hangup:$PATH update; then fail "an interrupted update succeeded"; fi
+assert_version "$client" v3.0.0-bad
+[[ -e $LED_ROOT/.health-pending-client ]] || fail "no mark that the check is still open"
+if update; then fail "an unchecked bad release was accepted"; fi
+grep -q "ended before its check" "$work/log" || fail "the open check was not announced"
+assert_version "$client" v2.0.0
+[[ $(cat "$FAKE_STATE/client") == active ]] || fail "service not running after the late rollback"
 assert_clean
 
 save_state() {
