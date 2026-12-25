@@ -171,6 +171,16 @@ def test_a_strip_over_the_limit_is_closed_and_a_known_strip_can_still_reconnect(
     assert [strip["id"] for strip in hub.strips()] == ["b", "a"]
 
 
+def test_one_address_cannot_take_all_places(hub, join, monkeypatch):
+    monkeypatch.setattr(strip_hub, "MAX_STRIPS_PER_HOST", 1)
+    join("a")
+    extra = FakeStrip(hub.port)
+    extra.say(hello("b"))
+    assert extra.close_code() == (1008, "too many strips from this address")
+    join("a", "again")
+    assert [strip["id"] for strip in hub.strips()] == ["a"]
+
+
 def test_parallel_sends_get_their_own_reply(hub, join, pool):
     client = join()
     sends = {value: pool.submit(hub.send, "a", "set_brightness", {"brightness": value}) for value in (10, 20)}

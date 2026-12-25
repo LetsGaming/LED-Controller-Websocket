@@ -26,6 +26,8 @@ OFFLINE = "offline"
 MAX_PENDING_COMMANDS = 100
 MAX_LOGGED_ERROR = 200
 MAX_FORGOTTEN = 1000
+# Home Assistant keeps a device for every strip that was ever published, also after it disconnected.
+MAX_KNOWN_STRIPS = 64
 
 
 class StripConnected(Exception):
@@ -66,6 +68,9 @@ class MqttBridge:
         # The hub notifies a disconnect after it dropped the strip, so a forget can come between the two.
         # Insertion order lets the oldest entry go first.
         self._forgotten: dict[str, None] = {}
+        # The topic IDs of the strips that the broker holds. Only forget() removes one.
+        self._known: set[str] = set()
+        self._full_logged = False
         self._server_topic = f"{settings.base_topic}/{SERVER_TOPIC_ID}/availability"
         self._status_topic = f"{settings.discovery_prefix}/status"
 
@@ -112,10 +117,28 @@ class MqttBridge:
                 self._topic(strip_id, "schedule"),
             ):
                 self._client.publish(topic, b"", qos=1, retain=True)
+            self._known.discard(topic_id(strip_id))
+            self._full_logged = False
             self._forgotten.pop(strip_id, None)
             self._forgotten[strip_id] = None
             while len(self._forgotten) > MAX_FORGOTTEN:
                 del self._forgotten[next(iter(self._forgotten))]
+
+    def _admit(self, strip_id: str) -> bool:
+        safe_id = topic_id(strip_id)
+        if safe_id in self._known:
+            return True
+        if len(self._known) >= MAX_KNOWN_STRIPS:
+            if not self._full_logged:
+                self._full_logged = True
+                LOGGER.warning(
+                    "The broker holds %s strips, not publishing more. "
+                    "Remove old ones with DELETE /led/strips/<id>/home-assistant",
+                    MAX_KNOWN_STRIPS,
+                )
+            return False
+        self._known.add(safe_id)
+        return True
 
     def _discovery_topic(self, strip_id: str) -> str:
         return f"{self._settings.discovery_prefix}/device/ledctl_{topic_id(strip_id)}/config"
@@ -145,22 +168,26 @@ class MqttBridge:
         with self._lock:
             self._publish(self._server_topic, ONLINE)
             for strip in self._hub.strips():
-                self._publish_strip(strip)
+                if self._admit(strip["id"]):
+                    self._publish_strip(strip)
 
     def _on_strip_event(self, event: str, strip: dict) -> None:
         # The hub thread is the only writer of strip states, so the given strip is the latest one.
         with self._lock:
+            admitted = self._admit(strip["id"])
             if event == "connected":
                 self._forgotten.pop(strip["id"], None)
-                self._publish_strip(strip)
+                if admitted:
+                    self._publish_strip(strip)
             elif event == "changed":
-                self._publish_state(strip)
+                if admitted:
+                    self._publish_state(strip)
             else:
                 if strip["id"] in self._pending:
                     self._pending[strip["id"]].clear()
                 if strip["id"] in self._forgotten:
                     del self._forgotten[strip["id"]]
-                else:
+                elif admitted:
                     self._publish(self._topic(strip["id"], "availability"), OFFLINE)
 
     def _on_connect(self, client, userdata, flags, reason_code, properties) -> None:
@@ -208,6 +235,8 @@ class MqttBridge:
                 stale = strip_id is None and safe_id != SERVER_TOPIC_ID
                 if stale and retained and payload == ONLINE.encode():
                     self._publish(topic, OFFLINE)
+                if retained and payload and safe_id != SERVER_TOPIC_ID and len(self._known) < MAX_KNOWN_STRIPS:
+                    self._known.add(safe_id)
             elif kind == "set" and strip_id is not None and not retained and not self._stopped:
                 self._queue_command(strip_id, payload)
 
@@ -256,5 +285,5 @@ class MqttBridge:
                 waiting.clear()
             # Home Assistant then shows what the strip really does.
             strip = self._hub.get(strip_id)
-            if strip is not None:
+            if strip is not None and self._admit(strip_id):
                 self._publish_state(strip)

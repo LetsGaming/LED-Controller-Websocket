@@ -21,6 +21,8 @@ MAX_IDENTITY_LENGTH = 128
 MAX_NAME_LENGTH = 64
 # Far above a home, so that a faulty or hostile device cannot fill the memory and Home Assistant with strips.
 MAX_STRIPS = 64
+# One Pi drives two strips. The limit keeps one device from taking every place.
+MAX_STRIPS_PER_HOST = 8
 MAX_PARAMS = 16
 MAX_PARAM_VALUE = 1_000_000
 MAX_READING = 10**12
@@ -124,9 +126,15 @@ def _reject_browsers(socket: ServerConnection, request: Request) -> Response | N
     return socket.respond(HTTPStatus.FORBIDDEN, "Browser connections are not allowed\n")
 
 
+def _host(socket: ServerConnection) -> str | None:
+    address = socket.remote_address
+    return address[0] if address else None
+
+
 class _Connection:
     def __init__(self, socket: ServerConnection, strip_id: str, name: str, state: dict):
         self.socket = socket
+        self.host = _host(socket)
         self.id = strip_id
         self.name = name
         self.state = state
@@ -318,8 +326,11 @@ class StripHub:
         # The API addresses a strip by its ID as one URL path segment.
         if "/" in strip_id or strip_id in (".", ".."):
             raise _BadMessage("invalid strip id")
-        if strip_id not in self._connections and len(self._connections) >= MAX_STRIPS:
+        others = [other for other in self._connections.values() if other.id != strip_id]
+        if len(others) >= MAX_STRIPS:
             raise _BadMessage("too many strips")
+        if sum(other.host == _host(socket) for other in others) >= MAX_STRIPS_PER_HOST:
+            raise _BadMessage("too many strips from this address")
         connection = _Connection(socket, strip_id, name, _parse_state(hello.get("state")))
         with self._lock:
             replaced = self._connections.get(strip_id)

@@ -422,6 +422,42 @@ def test_forget_record_is_bounded(setup, monkeypatch):
     assert setup.client.published == [("ledctl/x/availability", "offline", True)]
 
 
+def small_bridge(monkeypatch, limit=1):
+    monkeypatch.setattr(mqtt_bridge, "MAX_KNOWN_STRIPS", limit)
+    hub, client = FakeHub(), FakeClient()
+    bridge = MqttBridge(hub, FakeService(hub), MqttSettings(host="broker"), "1.0", client)
+    bridge.start()
+    return hub, client, bridge
+
+
+def test_strips_beyond_the_limit_are_not_published_until_one_is_forgotten(monkeypatch, caplog):
+    hub, client, bridge = small_bridge(monkeypatch)
+    hub.emit("connected", strip("a"))
+    hub.emit("disconnected", strip("a"))
+    client.published.clear()
+
+    for event in ("connected", "changed", "disconnected"):
+        hub.emit(event, strip("b"))
+    assert client.published == []
+    assert caplog.text.count("not publishing more") == 1
+
+    bridge.forget("a")
+    client.published.clear()
+    hub.emit("connected", strip("b"))
+    assert "homeassistant/device/ledctl_b/config" in [topic for topic, _, _ in client.published]
+    bridge.stop()
+
+
+def test_a_strip_that_the_broker_still_holds_counts_towards_the_limit(monkeypatch):
+    hub, client, bridge = small_bridge(monkeypatch)
+    receive(client, "ledctl/old/availability", b"offline", retain=True)
+    hub.emit("connected", strip("b"))
+    assert client.published == []
+    hub.emit("connected", strip("old"))
+    assert "homeassistant/device/ledctl_old/config" in [topic for topic, _, _ in client.published]
+    bridge.stop()
+
+
 def test_power_readings_are_published_retained(setup):
     setup.hub.emit("changed", strip("a", STATE | {"power": {"watts": 3.5, "energy_wh": 7.0}}))
 
