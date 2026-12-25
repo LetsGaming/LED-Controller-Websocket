@@ -2,7 +2,7 @@
   <ion-page>
     <ion-content>
       <div ref="root" class="led-page">
-        <PageHeader :title="strings.allStrips" />
+        <PageHeader ref="header" :title="strings.allStrips" />
 
         <div class="led-columns">
           <div class="led-column">
@@ -42,12 +42,15 @@ import InlineMessage from '../components/InlineMessage.vue'
 import LightPanel from '../components/LightPanel.vue'
 import PageHeader from '../components/PageHeader.vue'
 import { slotColor } from '../lib/effectColors'
+import { usePageEntry } from '../lib/usePageEntry'
 import { useRemount } from '../lib/useRemount'
 import { messageFor, strings } from '../strings'
 import type { Rgb, StripResult } from '../types'
 
 type Area = 'power' | 'brightness' | 'light'
 
+const header = ref<InstanceType<typeof PageHeader> | null>(null)
+usePageEntry(strings.allStrips, () => header.value?.focus())
 const errors = reactive<Partial<Record<Area, string[]>>>({})
 const { revision, root, remount } = useRemount()
 // No state is read for all strips: these hold what was last sent.

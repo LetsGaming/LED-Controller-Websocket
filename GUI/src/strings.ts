@@ -1,8 +1,11 @@
 import type { ApiError } from './api/client'
 
+const APP_NAME = 'LED Controller'
+
 export const strings = {
   strip: 'strip',
   appTitle: 'Strips',
+  pageTitle: (page: string) => `${page}, ${APP_NAME}`,
   unknownStrip: 'Strip',
   back: 'Back',
   notSet: 'Not set',

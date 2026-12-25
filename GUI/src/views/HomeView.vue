@@ -2,7 +2,7 @@
   <ion-page>
     <ion-content>
       <div class="led-page">
-        <h1 class="led-title">{{ strings.appTitle }}</h1>
+        <h1 ref="heading" class="led-title" tabindex="-1">{{ strings.appTitle }}</h1>
 
         <InlineMessage v-if="serverDown" :text="`${strings.serverDown}. ${strings.checkServer}`" retry @retry="refresh" />
         <p v-else-if="!loaded" class="led-note">{{ strings.reading }}</p>
@@ -38,13 +38,17 @@
 
 <script setup lang="ts">
 import { IonContent, IonPage, useIonRouter } from '@ionic/vue'
-import { reactive, watch } from 'vue'
+import { reactive, ref, watch } from 'vue'
 import type { ApiError } from '../api/client'
 import InlineMessage from '../components/InlineMessage.vue'
 import StripTile from '../components/StripTile.vue'
+import { usePageEntry } from '../lib/usePageEntry'
 import { useViewPolling } from '../lib/useViewPolling'
 import { useStrips } from '../state/strips'
 import { messageFor, strings } from '../strings'
+
+const heading = ref<HTMLElement | null>(null)
+usePageEntry(strings.appTitle, () => heading.value?.focus())
 
 const { strips, serverDown, loaded, freshness, updatedAt, refresh, refreshOne, setPower } = useStrips()
 const router = useIonRouter()

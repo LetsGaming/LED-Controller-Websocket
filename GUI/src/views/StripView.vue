@@ -3,7 +3,7 @@
     <ion-content>
       <div ref="root" class="led-page">
         <div>
-          <PageHeader :title="name" />
+          <PageHeader ref="header" :title="name" />
           <p class="led-note state">
             <span v-for="line in lines" :key="line">{{ line }}</span>
           </p>
@@ -62,6 +62,7 @@ import LightPanel from '../components/LightPanel.vue'
 import PageHeader from '../components/PageHeader.vue'
 import PowerButton from '../components/PowerButton.vue'
 import ScheduleSettings from '../components/ScheduleSettings.vue'
+import { usePageEntry } from '../lib/usePageEntry'
 import { useRemount } from '../lib/useRemount'
 import { useStateLines } from '../lib/useStateLines'
 import { useViewPolling } from '../lib/useViewPolling'
@@ -79,6 +80,8 @@ const id = String(useRoute().params.id)
 // The list drops a strip that disconnects; this screen keeps what it last showed.
 const strip = computed<Strip | undefined>((last) => store.strips.value.find((item) => item.id === id) ?? last)
 const name = computed(() => strip.value?.name ?? strings.unknownStrip)
+const header = ref<InstanceType<typeof PageHeader> | null>(null)
+usePageEntry(name, () => header.value?.focus())
 const status = computed(() => store.freshness(id))
 const { hasValue, lines } = useStateLines(() => ({
   freshness: status.value,
