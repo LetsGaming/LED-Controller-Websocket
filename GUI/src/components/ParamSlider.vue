@@ -2,7 +2,7 @@
   <div class="led-field">
     <div class="led-field-head">
       <label :for="id">{{ spec.label }}</label>
-      <output :for="id">{{ current }}</output>
+      <output :for="id">{{ format && current !== null ? format(current) : current }}</output>
     </div>
     <input
       :id="id"
@@ -18,17 +18,17 @@
 </template>
 
 <script setup lang="ts">
-import { useId, watch } from 'vue'
+import { useId } from 'vue'
 import { rangeFill, useRange } from '../lib/useRange'
 import type { ParamSpec } from '../types'
 
-const props = defineProps<{ spec: ParamSpec; value: number }>()
-const emit = defineEmits<{ commit: [value: number]; preview: [value: number] }>()
+// `format` words the value, for a number that means little by itself.
+const props = defineProps<{ spec: ParamSpec; value: number; format?: (value: number) => string }>()
+const emit = defineEmits<{ commit: [value: number] }>()
 
 const id = useId()
 const { value: current, listeners } = useRange(
   () => props.value,
   (next) => emit('commit', next),
 )
-watch(current, (next) => next !== null && emit('preview', next))
 </script>

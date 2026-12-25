@@ -30,7 +30,10 @@ describe('ScheduleSettings', () => {
 
   it('switches the schedule', async () => {
     const wrapper = open()
-    await wrapper.get(`button[aria-label="${strings.schedule}"]`).trigger('click')
+    const toggle = wrapper.get('[role="switch"]')
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    expect(wrapper.get(`#${toggle.attributes('aria-labelledby')}`).text()).toBe(strings.useSchedule)
+    await toggle.trigger('click')
     expect(wrapper.emitted('change')).toEqual([[{ enabled: false }]])
   })
 

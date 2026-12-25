@@ -33,6 +33,10 @@
               @commit="brightness"
             />
             <InlineMessage v-if="error?.area === 'brightness'" :text="error.text" />
+            <template v-if="state?.schedule">
+              <ScheduleBlock :revision="scheduleRevision" :schedule="state.schedule" @change="schedule" />
+              <InlineMessage v-if="error?.area === 'schedule'" :text="error.text" />
+            </template>
           </div>
 
           <fieldset class="led-column led-fieldset" :disabled="!state">
@@ -48,10 +52,6 @@
             </LightPanel>
           </fieldset>
 
-          <div v-if="state?.schedule" class="led-column">
-            <ScheduleSettings :key="scheduleRevision" :schedule="state.schedule" @change="schedule" />
-            <InlineMessage v-if="error?.area === 'schedule'" :text="error.text" />
-          </div>
         </div>
       </div>
     </ion-content>
@@ -70,7 +70,7 @@ import InlineMessage from '../components/InlineMessage.vue'
 import LightPanel from '../components/LightPanel.vue'
 import PageHeader from '../components/PageHeader.vue'
 import PowerButton from '../components/PowerButton.vue'
-import ScheduleSettings from '../components/ScheduleSettings.vue'
+import ScheduleBlock from '../components/ScheduleBlock.vue'
 import { keepFocus } from '../lib/keepFocus'
 import { colorName } from '../lib/palette'
 import { useLatest } from '../lib/useLatest'

@@ -32,6 +32,7 @@
 }
 
 .led-title:focus-visible,
+.led-switch:focus-visible,
 .led-button:focus-visible,
 .led-range:focus-visible,
 .led-color-input:focus-visible {
@@ -126,6 +127,42 @@
   font-size: var(--led-font-name);
   font-weight: var(--led-weight-strong);
   line-height: var(--led-line-height);
+}
+
+.led-switch {
+  flex: none;
+  box-sizing: border-box;
+  width: calc(var(--led-thumb) * 2 + var(--led-space-1) * 2);
+  height: calc(var(--led-thumb) + var(--led-space-1) * 2);
+  padding: var(--led-space-1);
+  border: var(--led-stroke) solid var(--led-line);
+  border-radius: var(--led-radius-round);
+  background: var(--led-sunk);
+  cursor: pointer;
+}
+
+.led-switch:disabled {
+  opacity: var(--led-disabled-opacity);
+  cursor: default;
+}
+
+.led-switch-thumb {
+  display: block;
+  width: var(--led-thumb);
+  height: var(--led-thumb);
+  border-radius: var(--led-radius-round);
+  background: var(--led-line);
+  transition: transform var(--led-change);
+}
+
+.led-switch[aria-checked='true'] {
+  border-color: var(--led-fill);
+  background: var(--led-fill);
+}
+
+.led-switch[aria-checked='true'] .led-switch-thumb {
+  background: var(--led-on-fill);
+  transform: translateX(var(--led-thumb));
 }
 
 /* The one form of a section heading inside a screen. */

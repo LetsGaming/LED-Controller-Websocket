@@ -303,27 +303,35 @@ describe('StripView schedule', () => {
 
   it('is hidden for a strip without a schedule', async () => {
     const wrapper = await show({})
-    expect(wrapper.find(`button[aria-label="${strings.schedule}"]`).exists()).toBe(false)
+    expect(wrapper.text()).not.toContain(strings.schedule)
   })
 
   it('sends a change to the server', async () => {
     const wrapper = await show({ schedule })
     api.setSchedule.mockResolvedValue(strip('a', 'Desk', { schedule: { ...schedule, enabled: false } }))
-    await press(wrapper, strings.schedule)
+    await press(wrapper, strings.scheduleNoTimes)
+    await wrapper.get('[role="switch"]').trigger('click')
+    await flushPromises()
     expect(api.setSchedule).toHaveBeenLastCalledWith('a', { enabled: false })
-    expect(button(wrapper, strings.schedule).attributes('aria-pressed')).toBe('false')
+    expect(wrapper.get('[role="switch"]').attributes('aria-checked')).toBe('false')
+    expect(button(wrapper, strings.off).attributes('aria-expanded')).toBe('true')
   })
 
   it('shows why a change failed', async () => {
     const wrapper = await show({ schedule })
     api.setSchedule.mockRejectedValue(await failure())
-    await press(wrapper, strings.schedule)
+    await press(wrapper, strings.scheduleNoTimes)
+    await wrapper.get('[role="switch"]').trigger('click')
+    await flushPromises()
     expect(wrapper.text()).toContain('The strip did not answer')
+    // The settings were built again, and the block must not close over the message.
+    expect(wrapper.find('[role="switch"]').exists()).toBe(true)
   })
 
   it('keeps a half-typed time when a brightness command fails', async () => {
     const wrapper = await show({ schedule: { ...schedule, off_time: '23:00' } })
     api.setBrightness.mockRejectedValue(await failure())
+    await press(wrapper, 'Turns off at 23:00')
     const time = wrapper.get<HTMLInputElement>('input[type="time"]')
     time.element.value = '01:00'
     await time.trigger('input')

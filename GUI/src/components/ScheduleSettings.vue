@@ -1,16 +1,17 @@
 <template>
-  <section class="schedule" :aria-label="strings.schedule">
-    <div class="led-field-head head">
-      <h2 class="heading">{{ strings.schedule }}</h2>
+  <div class="schedule">
+    <div class="use">
+      <span :id="id">{{ strings.useSchedule }}</span>
       <button
         type="button"
-        class="led-button toggle"
-        :aria-label="strings.schedule"
-        :aria-pressed="schedule.enabled"
+        class="led-switch"
+        role="switch"
+        :aria-labelledby="id"
+        :aria-checked="schedule.enabled"
         :disabled="disabled"
         @click="emit('change', { enabled: !schedule.enabled })"
       >
-        {{ schedule.enabled ? strings.on : strings.off }}
+        <span class="led-switch-thumb" />
       </button>
     </div>
 
@@ -36,21 +37,19 @@
         :disabled="disabled"
         @commit="(value) => emit('change', { [row.time!.key]: value })"
       />
-      <template v-if="row.offset">
-        <ParamSlider
-          :spec="offsetSpec"
-          :value="schedule.sunset_offset"
-          @preview="(value) => (offset = value)"
-          @commit="(value) => emit('change', { sunset_offset: value })"
-        />
-        <span class="led-note">{{ offsetText }}</span>
-      </template>
+      <ParamSlider
+        v-if="row.offset"
+        :spec="offsetSpec"
+        :value="schedule.sunset_offset"
+        :format="offsetText"
+        @commit="(value) => emit('change', { sunset_offset: value })"
+      />
     </div>
-  </section>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, useId } from 'vue'
 import { strings } from '../strings'
 import type { Schedule } from '../types'
 import ParamSlider from './ParamSlider.vue'
@@ -95,18 +94,12 @@ const rows = computed(() => {
   ]
 })
 
-// Follows the slider while it moves, before the strip has the value.
-const offset = ref(props.schedule.sunset_offset)
-watch(
-  () => props.schedule.sunset_offset,
-  (next) => (offset.value = next),
-)
+const id = useId()
 
-const offsetText = computed(() => {
-  const minutes = offset.value
+function offsetText(minutes: number): string {
   if (!minutes) return strings.exactlySunset
   return minutes < 0 ? strings.beforeSunset(-minutes) : strings.afterSunset(minutes)
-})
+}
 </script>
 
 <style scoped>
@@ -116,17 +109,18 @@ const offsetText = computed(() => {
   gap: var(--led-space-3);
 }
 
-.head {
+.use {
+  display: flex;
+  justify-content: space-between;
   align-items: center;
+  gap: var(--led-space-3);
+  min-height: var(--led-target);
 }
 
-.heading {
-  margin: 0;
-  font-size: var(--led-font-body);
-  font-weight: var(--led-weight-strong);
+.schedule .led-field {
+  gap: var(--led-space-2);
 }
 
-.toggle[aria-pressed='true'],
 .choice[aria-pressed='true'] {
   border-color: var(--led-fill);
   background: var(--led-fill);
