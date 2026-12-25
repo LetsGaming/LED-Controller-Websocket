@@ -298,6 +298,8 @@ class LEDController():
             self._check_open()
             if self._provider is None:
                 raise CatalogueError("This strip has no schedule: set a valid time_zone in its config")
+            if changes.get("on_at_sunset") is True and not self._provider.can_find_sunset:
+                raise CatalogueError("This strip may not look up its location: set static_location in its config")
             if self._schedule | changes == self._schedule:
                 return
         # A switch that is due under the old settings comes first: the change marks it as done.

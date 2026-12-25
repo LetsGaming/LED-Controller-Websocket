@@ -127,7 +127,7 @@ With these values the estimate covers everything on that plug. An invalid sectio
 
 The section is required. The schedule turns the strip on and off at the given times.
 
-These are the first values. You can change the schedule in the web app and in Home Assistant, including an offset from sunset. After the first change there, the saved settings win, and later edits of `disable_provider`, `turn_on_time` and `turn_off_time` here have no effect. `time_zone`, `use_static` and `static_location` are always read from here.
+These are the first values. You can change the schedule in the web app and in Home Assistant, including an offset from sunset. After the first change there, the saved settings win, and later edits of `disable_provider`, `turn_on_time` and `turn_off_time` here have no effect. `time_zone`, `use_static`, `static_location` and `allow_lookups` are always read from here.
 
 | Key | Template | Meaning |
 |---|---|---|
@@ -135,6 +135,7 @@ These are the first values. You can change the schedule in the web app and in Ho
 | `time_zone` | `Europe/Berlin` | time zone name for all times |
 | `use_static` | `false` | `true` uses `static_location` for the sunset time |
 | `static_location` | `["lat", "long"]` | latitude and longitude, for example `["52.52", "13.40"]` |
+| `allow_lookups` | `true` | `false` never asks a service for the location of the Pi. Sunset then works only with `use_static: true`. See [Privacy](#privacy) |
 | `turn_on_time` | `sunset` | `sunset`, a time, or `""` for no turn-on |
 | `turn_off_time` | `00:00` | a time, or `""` for no turn-off. `sunset` is not valid here |
 
@@ -144,12 +145,12 @@ The schedule acts once for each scheduled time. A manual change stays until the 
 
 ### Privacy
 
-The sunset lookup needs the internet and is used only with `turn_on_time: "sunset"`.
+The sunset lookup needs the internet. It runs when the schedule turns the strip on at sunset. That is the case with `turn_on_time: "sunset"`. It is also the case after someone chooses Sunset in the web app or in Home Assistant, whatever `turn_on_time` says here.
 
 - With `use_static: false`, the Pi sends a request to `ipinfo.io` to find its location. That service sees your public IP address.
 - In both cases the Pi sends the latitude and longitude to `api.sunrise-sunset.org`.
 
-Set a fixed `turn_on_time` or disable the schedule to send nothing.
+To send nothing, set `allow_lookups: false` and keep `use_static: false`. The strip then refuses Sunset and asks no service. A fixed `turn_on_time` or a disabled schedule also sends nothing, but only until someone changes the schedule in the web app or in Home Assistant.
 
 ## Behavior
 

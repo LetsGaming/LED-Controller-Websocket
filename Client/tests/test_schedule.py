@@ -458,6 +458,61 @@ def test_a_time_due_in_this_minute_still_fires_after_a_change(scheduled):
     assert controller.state()["on"] is True
 
 
+def record_requests(monkeypatch):
+    urls = []
+
+    def get(url, **kwargs):
+        urls.append(url)
+        raise requests.ConnectionError("offline")
+
+    monkeypatch.setattr(requests, "get", get)
+    return urls
+
+
+NO_LOCATION = SUNSET_CONFIG | {"use_static": False, "allow_lookups": False}
+
+
+@pytest.mark.parametrize("allow_lookups", [False, "false", 0, None])
+def test_a_forbidden_lookup_asks_no_service(allow_lookups, monkeypatch):
+    urls = record_requests(monkeypatch)
+    device = Device()
+    provider = device.provider(NO_LOCATION | {"allow_lookups": allow_lookups})
+    provider.tick(at(20))
+    provider.tick(at(23))
+    assert urls == []
+    assert True not in device.calls
+
+
+def test_a_forbidden_lookup_still_uses_a_static_location(monkeypatch):
+    urls = serve(monkeypatch)
+    device = Device()
+    device.provider(SUNSET_CONFIG | {"allow_lookups": False}).tick(at(20))
+    assert device.calls == [True]
+    assert urls and not any("ipinfo" in url for url in urls)
+
+
+def test_lookups_are_allowed_without_the_setting(monkeypatch):
+    urls = serve(monkeypatch)
+    Device().provider(SUNSET_CONFIG | {"use_static": False}).tick(at(20))
+    assert any("ipinfo" in url for url in urls)
+
+
+def test_sunset_cannot_be_turned_on_without_a_location(scheduled, monkeypatch):
+    urls = record_requests(monkeypatch)
+    controller = scheduled(NO_LOCATION | {"turn_on_time": "18:00"})
+    with pytest.raises(CatalogueError):
+        controller.set_schedule({"on_at_sunset": True})
+    assert controller.state()["schedule"]["on_at_sunset"] is False
+    controller.set_schedule({"off_time": "22:00"})
+    assert urls == []
+
+
+def test_sunset_can_be_turned_on_with_a_static_location(scheduled):
+    controller = scheduled(CONFIG | {"allow_lookups": False})
+    controller.set_schedule({"on_at_sunset": True})
+    assert controller.state()["schedule"]["on_at_sunset"] is True
+
+
 def test_a_change_does_not_wait_for_the_network(scheduled, monkeypatch):
     def forbidden(*args, **kwargs):
         raise AssertionError("network access")

@@ -45,10 +45,19 @@ class SunsetProvider:
         self._set_last_event_at = set_last_event_at
         self._time_zone = pytz.timezone(sunset_config["time_zone"])
         self._static_location = sunset_config["static_location"] if sunset_config.get("use_static") else None
+        allow_lookups = sunset_config.get("allow_lookups", True)
+        if type(allow_lookups) is not bool:
+            LOGGER.error("allow_lookups must be true or false, keeping the location lookup off")
+        self._allow_lookups = allow_lookups is True
         self._location = None
         self._sunsets: dict[date, datetime] = {}
 
         self.apply(from_config(sunset_config))
+
+    @property
+    def can_find_sunset(self) -> bool:
+        """False when the strip has no location and may not look it up. It then asks no service."""
+        return self._static_location is not None or self._allow_lookups
 
     def apply(self, settings: dict) -> None:
         self._enabled = settings["enabled"]
@@ -89,6 +98,8 @@ class SunsetProvider:
     def _on_at(self, day: date, lookup: bool) -> datetime | None:
         if not self._on_at_sunset:
             return self._local(day, self._on_time)
+        if not self.can_find_sunset:
+            return None
         sunset = self._sunset(day) if lookup else self._sunsets.get(day)
         if sunset is None:
             return None
