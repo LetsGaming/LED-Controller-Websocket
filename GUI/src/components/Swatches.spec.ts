@@ -52,6 +52,24 @@ describe('Swatches', () => {
     expect(hue.element.value).toBe('200')
   })
 
+  it('shows no custom color for a strip that reports none, until a slider moves', async () => {
+    const wrapper = swatches(null)
+    await custom(wrapper).trigger('click')
+    expect(wrapper.find('.color-bar .fill').exists()).toBe(false)
+    const [hue] = wrapper.findAll('input')
+    hue.element.value = '120'
+    await hue.trigger('input')
+    expect(wrapper.find('.color-bar .fill').exists()).toBe(true)
+  })
+
+  it('drops the custom color when the strip stops reporting one', async () => {
+    const wrapper = swatches([255, 0, 0])
+    await custom(wrapper).trigger('click')
+    expect(wrapper.find('.color-bar .fill').exists()).toBe(true)
+    await wrapper.setProps({ rgb: null })
+    expect(wrapper.find('.color-bar .fill').exists()).toBe(false)
+  })
+
   it('disables every control', () => {
     const buttons = swatches(null, true).findAll('button')
     expect(buttons.every((button) => button.attributes('disabled') !== undefined)).toBe(true)

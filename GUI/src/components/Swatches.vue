@@ -48,7 +48,7 @@
           v-on="saturationListeners"
         />
       </label>
-      <ColorBar :rgb="hsToRgb(hue ?? 0, (saturation ?? 0) / 100)" />
+      <ColorBar :rgb="custom" />
     </template>
   </div>
 </template>
@@ -56,7 +56,7 @@
 <script setup lang="ts">
 import { IonIcon } from '@ionic/vue'
 import { checkmark } from 'ionicons/icons'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { cssColor, hsToRgb, rgbToHs, sameColor } from '../lib/color'
 import { SWATCHES } from '../lib/palette'
 import { rangeFill, useRange } from '../lib/useRange'
@@ -72,11 +72,15 @@ const emit = defineEmits<{ pick: [rgb: Rgb] }>()
 const open = ref(false)
 const reported = () => (props.rgb ? rgbToHs(props.rgb) : { h: 0, s: 1 })
 const chosen = ref(reported())
+const picked = ref(false)
 
 // A new revision drops a choice that the strip did not accept.
 watch(
   () => props.revision,
-  () => (chosen.value = reported()),
+  () => {
+    chosen.value = reported()
+    picked.value = false
+  },
 )
 
 // A grey has no hue of its own: keep the chosen one while it still gives the reported color.
@@ -84,11 +88,13 @@ watch(
   () => props.rgb,
   (rgb) => {
     if (rgb && !sameColor(hsToRgb(chosen.value.h, chosen.value.s), rgb)) chosen.value = rgbToHs(rgb)
+    if (!rgb) picked.value = false
   },
 )
 
 const choose = (h: number, s: number) => {
   chosen.value = { h, s }
+  picked.value = true
   emit('pick', hsToRgb(h, s))
 }
 
@@ -99,6 +105,14 @@ const { value: hue, listeners: hueListeners } = useRange(
 const { value: saturation, listeners: saturationListeners } = useRange(
   () => Math.round(chosen.value.s * 100),
   (percent) => choose(chosen.value.h, percent / 100),
+)
+
+// Without a reported color the sliders rest at a position that is not the strip's color.
+const untouched = computed(
+  () => !picked.value && hue.value === chosen.value.h && saturation.value === Math.round(chosen.value.s * 100),
+)
+const custom = computed(() =>
+  props.rgb === null && untouched.value ? null : hsToRgb(hue.value ?? 0, (saturation.value ?? 0) / 100),
 )
 
 const isSelected = (rgb: Rgb) => props.rgb !== null && sameColor(props.rgb, rgb)
