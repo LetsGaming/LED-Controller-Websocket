@@ -66,6 +66,18 @@ describe('StripView', () => {
     expect(wrapper.get('p.state').text()).toBe(strings.onWithEffect(strings.selectedEffect('Pulsing', 'Blink')))
   })
 
+  it('opens on Effects for a strip that runs an effect, and shows the effect once', async () => {
+    api.getStrip.mockResolvedValue(strip('a', 'Desk', { effect: 'blink' }))
+    api.listStrips.mockResolvedValue([strip('a', 'Desk', { effect: 'blink' })])
+    const wrapper = await open()
+    expect(button(wrapper, strings.effects).attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('.preview canvas').exists()).toBe(true)
+    expect(wrapper.find('.hero canvas').exists()).toBe(false)
+    await press(wrapper, strings.color)
+    await wrapper.setProps({})
+    expect(button(wrapper, strings.color).attributes('aria-pressed')).toBe('true')
+  })
+
   it('keeps the catalogue label of an effect without a preview', async () => {
     api.listEffects.mockResolvedValue([{ name: 'new_thing', label: 'New Thing', color: 'none', params: [] }])
     api.getStrip.mockResolvedValue(strip('a', 'Desk', { effect: 'new_thing' }))

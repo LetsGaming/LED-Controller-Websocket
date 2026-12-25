@@ -19,11 +19,22 @@ describe('StripTile', () => {
   afterEach(() => vi.useRealTimers())
 
   it('names the color in the body and announces a strip that stops responding', async () => {
-    const wrapper = tile('fresh')
+    const plain = { ...strip, state: { ...strip.state, effect: null } }
+    const wrapper = mount(StripTile, { props: { strip: plain, freshness: 'fresh', updatedAt: Date.now() } })
     expect(wrapper.get('button').text()).toContain(strings.colorNames.red)
     expect(wrapper.get('[role="status"]').text()).toBe('')
     await wrapper.setProps({ freshness: 'failed' })
     expect(wrapper.get('[role="status"]').text()).toBe(`Desk: ${strings.notResponding}`)
+  })
+
+  it('shows the running effect, and an unlit line for a strip that is off', async () => {
+    const wrapper = tile('fresh')
+    expect(wrapper.find('canvas.effect-preview').exists()).toBe(true)
+    expect(wrapper.find('.color-bar').exists()).toBe(false)
+    await wrapper.setProps({ strip: { ...strip, state: { ...strip.state, on: false } } })
+    expect(wrapper.find('canvas.effect-preview').exists()).toBe(false)
+    expect(wrapper.get('.color-bar').classes()).toContain('off')
+    expect(wrapper.get('button').text()).not.toContain(strings.colorNames.red)
   })
 
   it('opens from the body and toggles power in place', async () => {

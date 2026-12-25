@@ -1,6 +1,6 @@
 <template>
   <div ref="root" class="panel">
-    <ModeSwitch v-model="mode" />
+    <ModeSwitch :model-value="mode" @update:model-value="pick" />
 
     <template v-if="mode === 'color'">
       <Swatches
@@ -20,6 +20,7 @@
         :selected="selected"
         :params="previewParams"
         :disabled="disabled"
+        :hide-preview="hidePreview"
         @select="select"
       />
 
@@ -60,7 +61,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { colorParams, colorSlots, defaultParams, slotColor, validParams } from '../lib/effectColors'
 import { useRemount } from '../lib/useRemount'
 import { useEffects } from '../state/effects'
@@ -78,11 +79,27 @@ const props = defineProps<{
   effect: string | null
   params: Record<string, unknown>
   disabled?: boolean
+  /** For a screen that already shows the running effect. */
+  hidePreview?: boolean
   /** Starts the effect. Resolves to false when nothing accepted it. */
   run: (effect: string, params: Record<string, unknown>) => Promise<boolean>
 }>()
 
-const mode = ref<'color' | 'effects'>('color')
+type Mode = 'color' | 'effects'
+const mode = ref<Mode>('color')
+// The panel opens on what the strip does, until the user chooses a side.
+let chose = false
+watch(
+  () => props.effect,
+  (effect) => {
+    if (!chose) mode.value = effect ? 'effects' : 'color'
+  },
+  { immediate: true },
+)
+const pick = (next: Mode) => {
+  chose = true
+  mode.value = next
+}
 const { effects, failed, load } = useEffects()
 const { revision, root, remount } = useRemount()
 void load()

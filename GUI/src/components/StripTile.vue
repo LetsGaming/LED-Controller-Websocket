@@ -6,7 +6,8 @@
       <span class="state">
         <span v-for="line in lines" :key="line">{{ line }}</span>
       </span>
-      <ColorBar :rgb="color" :label="color ? colorName(color) : undefined" />
+      <EffectPreview v-if="running" :effect="running" :params="strip.state.params" />
+      <ColorBar v-else :rgb="color" :off="off" :label="color && !off ? colorName(color) : undefined" />
     </button>
     <span class="led-visually-hidden" role="status">{{ spoken }}</span>
     <PowerButton
@@ -25,6 +26,7 @@ import type { Freshness } from '../state/strips'
 import { strings } from '../strings'
 import type { Strip } from '../types'
 import ColorBar from './ColorBar.vue'
+import EffectPreview from './EffectPreview.vue'
 import PowerButton from './PowerButton.vue'
 
 const props = defineProps<{ strip: Strip; freshness: Freshness; updatedAt: number | null }>()
@@ -37,6 +39,8 @@ const { hasValue, lines, announcement } = useStateLines(() => ({
   effect: props.strip.state.effect,
 }))
 const color = computed(() => (hasValue.value ? props.strip.state.rgb_color : null))
+const off = computed(() => hasValue.value && !props.strip.state.on)
+const running = computed(() => (hasValue.value && props.strip.state.on ? props.strip.state.effect : null))
 const spoken = computed(() => announcement.value && strings.stripFailed(props.strip.name, announcement.value))
 </script>
 
@@ -76,6 +80,12 @@ const spoken = computed(() => announcement.value && strings.stripFailed(props.st
   font-size: var(--led-font-meta);
 }
 
+.body :deep(.effect-preview) {
+  height: var(--led-color-bar);
+  border-radius: var(--led-radius-round);
+}
+
+.muted :deep(.effect-preview),
 .muted :deep(.fill) {
   opacity: var(--led-disabled-opacity);
 }

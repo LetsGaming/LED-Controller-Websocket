@@ -32,10 +32,37 @@ function cssLines(path, text) {
   })
 }
 
-function templateLines(text) {
+/** The template of a .vue file with its tags and interpolations blanked, as [line number, visible text, source]. */
+function templateText(text) {
   const lines = text.split(/\r?\n/)
   const end = lines.lastIndexOf('</template>')
-  return lines.slice(0, end < 0 ? 0 : end).map((line, index) => [index + 1, line])
+  const source = lines.slice(0, end < 0 ? 0 : end)
+  let visible = ''
+  let quote = ''
+  let inTag = false
+  let inCurly = false
+  const template = source.join('\n')
+  for (let i = 0; i < template.length; i++) {
+    const char = template[i]
+    if (char === '\n') visible += char
+    else if (inTag) {
+      // An attribute value can hold ">", as in an arrow function.
+      if (quote) quote = char === quote ? '' : quote
+      else if (char === '"' || char === "'") quote = char
+      else if (char === '>') inTag = false
+      visible += ' '
+    } else if (inCurly) {
+      if (template.startsWith('}}', i)) inCurly = false
+      visible += ' '
+    } else if (char === '<') {
+      inTag = true
+      visible += ' '
+    } else if (template.startsWith('{{', i)) {
+      inCurly = true
+      visible += ' '
+    } else visible += char === '}' ? ' ' : char
+  }
+  return visible.split('\n').map((line, index) => [index + 1, line, source[index]])
 }
 
 const CSS_RULES = [
@@ -80,9 +107,8 @@ export function lint(src) {
       }
     }
     if (file.endsWith('.vue')) {
-      for (const [line, html] of templateLines(text)) {
-        const visible = html.replace(/\{\{.*?\}\}/g, '').replace(/<[^>]*>/g, '').replace(/^[^<]*>|<[^>]*$/g, '')
-        if (/[A-Za-z]{2,}/.test(visible) && !/^\s*(:|@|v-|[a-z-]+=)/.test(html)) {
+      for (const [line, visible, html] of templateText(text)) {
+        if (/[A-Za-z]{2,}/.test(visible)) {
           report(file, line, 'text-in-template', 'visible text belongs in strings.ts', html)
         }
         if (/\s(aria-label|title|placeholder|alt)="[^"]*[A-Za-z]/.test(html)) {

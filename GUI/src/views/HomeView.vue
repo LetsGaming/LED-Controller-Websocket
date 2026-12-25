@@ -12,7 +12,10 @@
         </div>
 
         <template v-if="strips.length">
-          <button type="button" class="led-button all" @click="router.push('/all')">{{ strings.allStrips }}</button>
+          <button type="button" class="led-button all" @click="router.push('/all')">
+            <span>{{ strings.allStrips }}</span>
+            <ion-icon :icon="chevronForward" aria-hidden="true" />
+          </button>
           <ul class="strips">
             <li v-for="strip in strips" :key="strip.id">
               <StripTile
@@ -37,7 +40,8 @@
 </template>
 
 <script setup lang="ts">
-import { IonContent, IonPage, useIonRouter } from '@ionic/vue'
+import { IonContent, IonIcon, IonPage, useIonRouter } from '@ionic/vue'
+import { chevronForward } from 'ionicons/icons'
 import { reactive, ref, watch } from 'vue'
 import type { ApiError } from '../api/client'
 import InlineMessage from '../components/InlineMessage.vue'
@@ -99,8 +103,13 @@ function message(id: string): string | null {
 </script>
 
 <style scoped>
+.all ion-icon {
+  flex: none;
+  font-size: var(--led-icon);
+}
+
 .all {
-  justify-content: flex-start;
+  justify-content: space-between;
   background: var(--led-surface);
 }
 

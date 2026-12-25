@@ -16,6 +16,16 @@ describe('ColorBar', () => {
     expect(mount(ColorBar, { props: { rgb: null, label: 'Red' } }).text()).toBe('')
   })
 
+  it('draws an off strip as a line with a tint of its color, without a fill or a name', () => {
+    const wrapper = mount(ColorBar, { props: { rgb: [255, 255, 255], off: true, label: 'White' } })
+    expect(wrapper.classes()).toContain('off')
+    expect(wrapper.classes()).not.toContain('unknown')
+    expect(wrapper.find('.fill').exists()).toBe(false)
+    expect(wrapper.get('.line .tint').attributes('style')).toContain('rgb(255, 255, 255)')
+    expect(wrapper.text()).toBe('')
+    expect(mount(ColorBar, { props: { rgb: null, off: true } }).find('.tint').exists()).toBe(false)
+  })
+
   it('marks an unknown color by shape', () => {
     const wrapper = mount(ColorBar, { props: { rgb: null } })
     expect(wrapper.find('.fill').exists()).toBe(false)

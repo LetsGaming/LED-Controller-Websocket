@@ -2,7 +2,7 @@
   <div class="effects">
     <div class="top">
       <div v-if="current" class="hero">
-        <EffectPreview class="large" :effect="current.name" :params="params" />
+        <EffectPreview v-if="!hidePreview" class="large" :effect="current.name" :params="params" />
         <span class="selected">{{ strings.selectedEffect(current.groupName, current.title) }}</span>
         <span v-if="current.description" class="led-note">{{ current.description }}</span>
       </div>
@@ -61,6 +61,7 @@ const props = defineProps<{
   /** The values of the selected effect. Its colour also shows on the other tiles. */
   params: Record<string, unknown>
   disabled?: boolean
+  hidePreview?: boolean
 }>()
 const emit = defineEmits<{ select: [name: string] }>()
 

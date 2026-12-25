@@ -16,7 +16,13 @@
         <div v-if="strip || status !== 'failed'" class="led-columns">
           <div class="led-column">
             <div class="preview" :class="{ muted: status === 'stale' || status === 'failed' }">
-              <ColorBar :rgb="state?.rgb_color ?? null" :label="state?.rgb_color ? colorName(state.rgb_color) : undefined" />
+              <EffectPreview v-if="state?.on && state.effect" :effect="state.effect" :params="state.params" />
+              <ColorBar
+                v-else
+                :rgb="state?.rgb_color ?? null"
+                :off="state?.on === false"
+                :label="state?.on && state.rgb_color ? colorName(state.rgb_color) : undefined"
+              />
               <PowerButton :on="state?.on ?? null" :strip-name="name" @toggle="power" />
             </div>
             <InlineMessage v-if="error?.area === 'power'" :text="error.text" />
@@ -36,6 +42,7 @@
               :params="state?.params ?? {}"
               :disabled="!state"
               :run="light"
+              hide-preview
             >
               <InlineMessage v-if="error?.area === 'light'" :text="error.text" />
             </LightPanel>
@@ -58,6 +65,7 @@ import { useRoute } from 'vue-router'
 import type { ApiError } from '../api/client'
 import BrightnessSlider from '../components/BrightnessSlider.vue'
 import ColorBar from '../components/ColorBar.vue'
+import EffectPreview from '../components/EffectPreview.vue'
 import InlineMessage from '../components/InlineMessage.vue'
 import LightPanel from '../components/LightPanel.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -158,6 +166,14 @@ const light = (effect: string, params: Record<string, unknown>) =>
   border-radius: var(--led-radius-tile);
 }
 
+.preview :deep(.effect-preview) {
+  flex: 1;
+  min-width: 0;
+  height: var(--led-power);
+  border-radius: var(--led-radius-tile);
+}
+
+.muted :deep(.effect-preview),
 .muted :deep(.fill) {
   opacity: var(--led-disabled-opacity);
 }
