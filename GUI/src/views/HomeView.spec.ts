@@ -1,5 +1,5 @@
 import { flushPromises } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { strings } from '../strings'
 import { apiMock, button, effects, mountView, strip } from './fixtures'
 
@@ -18,6 +18,9 @@ vi.mock('@ionic/vue', async (original) => {
 })
 
 const open = async () => mountView((await import('./HomeView.vue')).default)
+
+// The first import compiles the whole view. Inside a test that time would count against the test's limit.
+beforeAll(() => import('./HomeView.vue'), 60_000)
 const failure = async (kind: 'unreachable' | 'http', code?: string) =>
   new (await import('../api/client')).ApiError(kind, code)
 
