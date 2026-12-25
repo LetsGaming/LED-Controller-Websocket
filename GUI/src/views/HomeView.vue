@@ -42,6 +42,7 @@ import { reactive, ref, watch } from 'vue'
 import type { ApiError } from '../api/client'
 import InlineMessage from '../components/InlineMessage.vue'
 import StripTile from '../components/StripTile.vue'
+import { useLatest } from '../lib/useLatest'
 import { usePageEntry } from '../lib/usePageEntry'
 import { useViewPolling } from '../lib/useViewPolling'
 import { useStrips } from '../state/strips'
@@ -59,10 +60,14 @@ useViewPolling(() => {
   void refresh()
 })
 
+const begin = useLatest()
+
 async function power(id: string, on: boolean): Promise<void> {
+  const { isLatest } = begin(id)
   errors.delete(id)
   const error = await setPower(id, on)
-  if (error) errors.set(id, error)
+  // The failure of an older command says nothing about the state that a newer one set.
+  if (error && isLatest()) errors.set(id, error)
 }
 
 async function retry(id: string): Promise<void> {

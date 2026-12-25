@@ -109,6 +109,21 @@ describe('HomeView', () => {
     expect(wrapper.find('ion-toast').exists()).toBe(false)
   })
 
+  it('drops the failure of an older power command when a newer one succeeded', async () => {
+    let fail!: (error: unknown) => void
+    api.setPower
+      .mockReturnValueOnce(new Promise((_, reject) => (fail = reject)))
+      .mockResolvedValueOnce(strip('a', 'Desk', { on: false }))
+    api.getStrip.mockResolvedValue(strip('a', 'Desk', { on: false }))
+    const wrapper = await open()
+    await button(wrapper, strings.power('Desk')).trigger('click')
+    await button(wrapper, strings.power('Desk')).trigger('click')
+    await flushPromises()
+    fail(await failure('http', 'strip_timeout'))
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
   it('offers a retry under a tile that does not respond', async () => {
     api.setPower.mockRejectedValue(await failure('http', 'strip_timeout'))
     api.getStrip.mockRejectedValueOnce(await failure('http', 'strip_timeout'))

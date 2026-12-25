@@ -42,6 +42,7 @@ import InlineMessage from '../components/InlineMessage.vue'
 import LightPanel from '../components/LightPanel.vue'
 import PageHeader from '../components/PageHeader.vue'
 import { slotColor } from '../lib/effectColors'
+import { useLatest } from '../lib/useLatest'
 import { usePageEntry } from '../lib/usePageEntry'
 import { useRemount } from '../lib/useRemount'
 import { messageFor, strings } from '../strings'
@@ -60,11 +61,13 @@ const sent = ref<{ rgb: Rgb | null; effect: string | null; params: Record<string
   effect: null,
   params: {},
 })
-const latest: Record<Area, number> = { power: 0, brightness: 0, light: 0 }
+const begin = useLatest<Area>()
+const shown: Record<Area, number> = { power: 0, brightness: 0, light: 0 }
 
-// `superseded` says that a newer command of the same area exists, so this answer changes nothing.
+// `superseded` says that a newer command of the same area exists, so a failure of this one changes nothing.
+// `accepted` is false for a command that is older than the one on screen.
 async function command(area: Area, send: () => Promise<StripResult[]>) {
-  const current = ++latest[area]
+  const { seq, isLatest } = begin(area)
   delete errors[area]
   let texts: string[]
   let accepted = false
@@ -80,8 +83,11 @@ async function command(area: Area, send: () => Promise<StripResult[]>) {
     if (!(failure instanceof ApiError)) throw failure
     texts = [messageFor(failure)]
   }
-  const superseded = current !== latest[area]
+  const superseded = !isLatest()
   if (!superseded && texts.length) errors[area] = texts
+  // The strips run an accepted command also when a newer one fails later.
+  accepted &&= seq > shown[area]
+  if (accepted) shown[area] = seq
   return { accepted, superseded }
 }
 
@@ -89,14 +95,13 @@ const power = (on: boolean) => command('power', () => api.allPower(on))
 
 async function brightness(value: number): Promise<void> {
   const { accepted, superseded } = await command('brightness', () => api.allBrightness(value))
-  if (superseded) return
   if (accepted) sentBrightness.value = value
-  else await remount()
+  // Not while a newer command waits: the slider shows the value of that one.
+  else if (!superseded) await remount()
 }
 
 async function light(effect: string, params: Record<string, unknown>): Promise<boolean> {
   const { accepted, superseded } = await command('light', () => api.allEffect(effect, params))
-  if (superseded) return true
   if (accepted) {
     if (effect === 'custom_color') {
       const rgb = slotColor(params, '')
@@ -106,7 +111,7 @@ async function light(effect: string, params: Record<string, unknown>): Promise<b
       sent.value = { rgb: null, effect, params: { ...kept, ...params } }
     }
   }
-  return accepted
+  return accepted || superseded
 }
 </script>
 

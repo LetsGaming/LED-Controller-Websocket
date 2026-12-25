@@ -139,6 +139,21 @@ describe('AllStripsView', () => {
     expect(wrapper.get('output').text()).toBe('80%')
   })
 
+  it('keeps an accepted value on screen when a newer command fails', async () => {
+    const first = deferred()
+    const second = deferred()
+    api.allBrightness.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const wrapper = await open()
+    await slide(wrapper, 20)
+    await slide(wrapper, 80)
+    first.resolve(ok)
+    await flushPromises()
+    second.resolve([{ id: 'a', name: 'Desk', ok: false, error: { code: 'strip_timeout', message: 'server text' } }])
+    await flushPromises()
+    expect(alerts(wrapper)).toHaveLength(1)
+    expect(wrapper.get('output').text()).toBe('20%')
+  })
+
   it('does not let an older color answer replace a newer one', async () => {
     const first = deferred()
     api.allEffect.mockReturnValueOnce(first.promise)

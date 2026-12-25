@@ -62,6 +62,7 @@ import LightPanel from '../components/LightPanel.vue'
 import PageHeader from '../components/PageHeader.vue'
 import PowerButton from '../components/PowerButton.vue'
 import ScheduleSettings from '../components/ScheduleSettings.vue'
+import { useLatest } from '../lib/useLatest'
 import { usePageEntry } from '../lib/usePageEntry'
 import { useRemount } from '../lib/useRemount'
 import { useStateLines } from '../lib/useStateLines'
@@ -106,14 +107,14 @@ useViewPolling(() => {
   void read()
 })
 
-const latest: Record<Area, number> = { power: 0, brightness: 0, light: 0, schedule: 0 }
+const begin = useLatest<Area>()
 
 // A failure counts as success when a newer command of the same area exists, so it changes nothing.
 async function command(area: Area, send: () => Promise<ApiError | null>): Promise<boolean> {
-  const current = ++latest[area]
+  const { isLatest } = begin(area)
   error.value = null
   const failure = await send()
-  if (current !== latest[area]) return true
+  if (!isLatest()) return true
   if (failure) error.value = { area, text: messageFor(failure) }
   return !failure
 }
