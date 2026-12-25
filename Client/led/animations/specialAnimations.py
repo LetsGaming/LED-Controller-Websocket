@@ -209,6 +209,8 @@ class ScannerEffect(Animation):
 class YoyoTheater(Animation):
     """A point runs down the strip and back, with the strip dimly lit behind it."""
     FLOOR = 0.1
+    # At speed 50, for every strip length.
+    ROUND_TRIP_SECONDS = 3.0
 
     def __init__(self, strip, red, green, blue, speed):
         super().__init__(self._yoyo_theater)
@@ -224,6 +226,8 @@ class YoyoTheater(Animation):
             if validate_rgb_values(self.red, self.green, self.blue):
                 num_pixels = self.strip.numPixels()
                 scan_range = max(num_pixels * 2 - 2, 1)
+                # Each pixel lights up once in a round trip.
+                delay = flash_safe(self.ROUND_TRIP_SECONDS / scan_range / self.factor, scan_range)
                 self.animationStarted = True
 
                 while not self.stopAnimation:
@@ -240,7 +244,7 @@ class YoyoTheater(Animation):
 
                         self.strip.show()
 
-                        self.sleep(1000 / (scan_range * num_pixels) / self.factor)
+                        self.sleep(delay)
 
 
             else:

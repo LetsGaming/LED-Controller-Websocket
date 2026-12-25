@@ -4,6 +4,7 @@ import time
 import pytest
 
 import utils.utils
+from rpi_ws281x import Adafruit_NeoPixel
 from led.animations.customAnimations import Strobe, Theater_Chase
 from led.animations.specialAnimations import Blink, Breathing_Effect, ScannerEffect, YoyoTheater
 from led.catalogue import EFFECTS, validate_args
@@ -29,6 +30,9 @@ def checked_channels(monkeypatch):
 @pytest.fixture(autouse=True)
 def no_previous_flash(monkeypatch):
     monkeypatch.setattr(utils.utils, "last_flash", {"strobe": float("-inf"), "blink": float("-inf")})
+
+
+STRIP_ARGUMENTS = ("LED_COUNT", "LED_PIN", "LED_FREQ_HZ", "LED_DMA", "LED_INVERT", "LED_BRIGHTNESS", "LED_CHANNEL")
 
 
 def build(name, strip, args):
@@ -336,6 +340,22 @@ def test_ripple_is_brightest_at_its_centre(long_strip, monkeypatch):
     levels = red_levels(monkeypatch, "color_ripple", long_strip, 31)
     assert levels[30] == 255 == max(levels)
     assert levels[0] == 0 == levels[59]
+
+
+@pytest.mark.parametrize("count", [8, 16, 60, 300])
+def test_yoyo_round_trip_takes_the_same_time_on_every_strip_length(count, strip_config, monkeypatch):
+    config = strip_config | {"LED_COUNT": count}
+    strip = Adafruit_NeoPixel(*(config[key] for key in STRIP_ARGUMENTS))
+    strip.begin()
+    # The run stops in the show after the last frame of the round trip, so that frame's pause counts.
+    assert sum(sleeps_of(monkeypatch, "yoyo_theater", strip, 50, shows=2 * count - 1)) == pytest.approx(3.0)
+
+
+def test_yoyo_never_lights_a_pixel_more_than_three_times_per_second(strip_config, monkeypatch):
+    strip = Adafruit_NeoPixel(*(strip_config[key] for key in STRIP_ARGUMENTS))
+    strip.begin()
+    frames = 2 * strip_config["LED_COUNT"] - 2
+    assert sum(sleeps_of(monkeypatch, "yoyo_theater", strip, 100, shows=frames)) >= 1 / 3 - 0.001
 
 
 def test_yoyo_fades_behind_the_head(long_strip, monkeypatch):
