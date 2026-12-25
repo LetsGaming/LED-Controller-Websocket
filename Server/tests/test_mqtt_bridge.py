@@ -196,6 +196,9 @@ def test_home_assistant_birth_republishes(setup):
     ("disconnected", ["ledctl/a/availability"]),
 ])
 def test_hub_events(setup, event, topics):
+    if event == "disconnected":
+        setup.hub.emit("connected", strip("a"))
+        setup.client.published.clear()
     setup.hub.emit(event, strip("a"))
 
     assert [topic for topic, _, _ in setup.client.published] == topics
@@ -417,9 +420,10 @@ def test_forget_record_is_bounded(setup, monkeypatch):
     for name in ("x", "y", "z"):
         setup.bridge.forget(name)
 
+    assert list(setup.bridge._forgotten) == ["y", "z"]
     setup.client.published.clear()
     setup.hub.emit("disconnected", strip("x"))
-    assert setup.client.published == [("ledctl/x/availability", "offline", True)]
+    assert setup.client.published == []
 
 
 def small_bridge(monkeypatch, limit=1):
@@ -445,6 +449,27 @@ def test_strips_beyond_the_limit_are_not_published_until_one_is_forgotten(monkey
     client.published.clear()
     hub.emit("connected", strip("b"))
     assert "homeassistant/device/ledctl_b/config" in [topic for topic, _, _ in client.published]
+    bridge.stop()
+
+
+def test_a_disconnect_after_forget_does_not_count_the_strip_again(monkeypatch):
+    hub, client, bridge = small_bridge(monkeypatch)
+    hub.emit("connected", strip("a"))
+    bridge.forget("a")
+    hub.emit("disconnected", strip("a"))
+    client.published.clear()
+    hub.emit("connected", strip("b"))
+    assert "homeassistant/device/ledctl_b/config" in [topic for topic, _, _ in client.published]
+    bridge.stop()
+
+
+def test_every_strip_that_the_broker_holds_counts(monkeypatch):
+    hub, client, bridge = small_bridge(monkeypatch)
+    for name in ("old", "older"):
+        receive(client, f"ledctl/{name}/availability", b"offline", retain=True)
+    bridge.forget("old")
+    hub.emit("connected", strip("b"))
+    assert [topic for topic, _, _ in client.published if "ledctl_b" in topic] == []
     bridge.stop()
 
 

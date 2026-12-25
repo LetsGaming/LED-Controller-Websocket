@@ -174,20 +174,20 @@ class MqttBridge:
     def _on_strip_event(self, event: str, strip: dict) -> None:
         # The hub thread is the only writer of strip states, so the given strip is the latest one.
         with self._lock:
-            admitted = self._admit(strip["id"])
             if event == "connected":
                 self._forgotten.pop(strip["id"], None)
-                if admitted:
+                if self._admit(strip["id"]):
                     self._publish_strip(strip)
             elif event == "changed":
-                if admitted:
+                if self._admit(strip["id"]):
                     self._publish_state(strip)
             else:
                 if strip["id"] in self._pending:
                     self._pending[strip["id"]].clear()
                 if strip["id"] in self._forgotten:
                     del self._forgotten[strip["id"]]
-                elif admitted:
+                # A disconnect admits nothing: it can follow a forget, which took the strip out.
+                elif topic_id(strip["id"]) in self._known:
                     self._publish(self._topic(strip["id"], "availability"), OFFLINE)
 
     def _on_connect(self, client, userdata, flags, reason_code, properties) -> None:
@@ -235,7 +235,8 @@ class MqttBridge:
                 stale = strip_id is None and safe_id != SERVER_TOPIC_ID
                 if stale and retained and payload == ONLINE.encode():
                     self._publish(topic, OFFLINE)
-                if retained and payload and safe_id != SERVER_TOPIC_ID and len(self._known) < MAX_KNOWN_STRIPS:
+                # Also above the limit, so that the count is what the broker really holds.
+                if retained and payload and safe_id != SERVER_TOPIC_ID:
                     self._known.add(safe_id)
             elif kind == "set" and strip_id is not None and not retained and not self._stopped:
                 self._queue_command(strip_id, payload)
