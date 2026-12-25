@@ -50,6 +50,7 @@ cat >"$3/bin/python" <<'PY'
 #!/usr/bin/env bash
 [[ ${1:-} == -I ]] || exit 3
 shift
+[[ ${1:-} != -c || -z ${FAKE_VENV_BROKEN:-} ]] || exit 1
 [[ ${1:-} != -m ]] || [[ -z ${FAKE_PIP_FAIL:-} && ! -e ${FAKE_PIP_NEED:-/nonexistent} ]]
 PY
 printf '#!%s/bin/python\n' "$3" >"$3/bin/pip"
@@ -197,6 +198,14 @@ echo "running twice is safe"
 before=$(snapshot)
 installer client --no-service || fail "second install"
 [[ $(snapshot) == "$before" ]] || fail "second install changed files"
+
+echo "a venv that lost its packages is built again"
+FAKE_VENV_BROKEN=1 installer client --no-service || fail "install over a broken venv"
+grep -q "client: preparing v1.0.0" "$work/log" || fail "a broken venv counted as current"
+assert_version "$client" v1.0.0
+assert_user_files
+assert_clean
+before=$(snapshot)
 
 echo "bad checksum changes nothing"
 latest v2.0.0

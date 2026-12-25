@@ -411,7 +411,7 @@ stage_part() {
     die "$asset holds $version, not $requested"
 
   if [[ -f $dir/VERSION && $(<"$dir/VERSION") == "$version" ]] &&
-    "$dir/.venv/bin/python" -I -c '' >/dev/null 2>&1; then
+    "$dir/.venv/bin/python" -I -c 'import websockets' >/dev/null 2>&1; then
     log "$part: already at $version"
     discard "$staged"
     is_current=1
