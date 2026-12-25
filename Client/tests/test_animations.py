@@ -279,37 +279,33 @@ def test_blink_never_exceeds_three_flashes_per_second(strip, monkeypatch):
     assert sum(sleeps_of(monkeypatch, "blink", strip, 100, shows=11)) >= 5 / 3 - 0.001
 
 
-def test_restarted_blink_waits_before_it_flashes(strip, monkeypatch):
-    monkeypatch.setattr(time, "monotonic", lambda: 100.0)
-    sleeps_of(monkeypatch, "blink", strip, 100, shows=1)
-    sleeps = []
-    animation = build("blink", strip, validate_args("blink", {"speed": 100}))
-    monkeypatch.setattr(time, "sleep", sleeps.append)
+def wait_before_first_show(monkeypatch, strip, animation):
+    # Checked after the run: the effects log and swallow an exception raised inside show().
+    sleeps, waited = [], []
 
     def show():
-        assert sum(sleeps) >= 1 / 3 - 0.001
+        waited.append(sum(sleeps))
         animation.stopAnimation = True
 
     monkeypatch.setattr(strip, "show", show)
+    monkeypatch.setattr(time, "sleep", sleeps.append)
     animation.start()
-    assert sleeps
+    return waited[0]
+
+
+def test_restarted_blink_waits_before_it_flashes(strip, monkeypatch):
+    monkeypatch.setattr(time, "monotonic", lambda: 100.0)
+    sleeps_of(monkeypatch, "blink", strip, 100, shows=1)
+    animation = build("blink", strip, validate_args("blink", {"speed": 100}))
+    assert wait_before_first_show(monkeypatch, strip, animation) >= 1 / 3 - 0.001
 
 
 def test_blink_after_strobe_waits_for_the_rest_of_the_second(strip, monkeypatch):
     monkeypatch.setattr(time, "monotonic", lambda: 100.0)
     record_strobe(monkeypatch, Strobe(strip, 1, 2, 3, 100))
     monkeypatch.setattr(time, "monotonic", lambda: 100.4)
-    sleeps = []
     animation = build("blink", strip, validate_args("blink", {"speed": 100}))
-    monkeypatch.setattr(time, "sleep", sleeps.append)
-
-    def show():
-        assert sum(sleeps) >= 0.6 - 0.001
-        animation.stopAnimation = True
-
-    monkeypatch.setattr(strip, "show", show)
-    animation.start()
-    assert sleeps
+    assert wait_before_first_show(monkeypatch, strip, animation) >= 0.6 - 0.001
 
 
 def test_strobe_after_blink_waits_a_second(strip, monkeypatch):
