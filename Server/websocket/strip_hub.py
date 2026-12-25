@@ -19,6 +19,8 @@ PROTOCOL = 2
 MAX_MESSAGE_BYTES = 65536
 MAX_IDENTITY_LENGTH = 128
 MAX_NAME_LENGTH = 64
+# Far above a home, so that a faulty or hostile device cannot fill the memory and Home Assistant with strips.
+MAX_STRIPS = 64
 MAX_PARAMS = 16
 MAX_PARAM_VALUE = 1_000_000
 MAX_READING = 10**12
@@ -316,6 +318,8 @@ class StripHub:
         # The API addresses a strip by its ID as one URL path segment.
         if "/" in strip_id or strip_id in (".", ".."):
             raise _BadMessage("invalid strip id")
+        if strip_id not in self._connections and len(self._connections) >= MAX_STRIPS:
+            raise _BadMessage("too many strips")
         connection = _Connection(socket, strip_id, name, _parse_state(hello.get("state")))
         with self._lock:
             replaced = self._connections.get(strip_id)

@@ -9,6 +9,7 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 from websockets.frames import Frame, Opcode
 from websockets.sync.client import connect
 
+from websocket import strip_hub
 from websocket.strip_hub import StripError, StripHub, StripTimeout, UnknownStrip
 
 WAIT = 3.0
@@ -156,6 +157,18 @@ def test_same_name_different_id_both_listed(hub, join):
     join("a", "desk")
     join("c", "attic")
     assert [strip["id"] for strip in hub.strips()] == ["c", "a", "b"]
+
+
+def test_a_strip_over_the_limit_is_closed_and_a_known_strip_can_still_reconnect(hub, join, monkeypatch):
+    monkeypatch.setattr(strip_hub, "MAX_STRIPS", 2)
+    join("a")
+    join("b")
+    extra = FakeStrip(hub.port)
+    extra.say(hello("c"))
+    assert extra.close_code() == (1008, "too many strips")
+    assert hub.get("c") is None
+    join("b", "again")
+    assert [strip["id"] for strip in hub.strips()] == ["b", "a"]
 
 
 def test_parallel_sends_get_their_own_reply(hub, join, pool):
