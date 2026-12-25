@@ -1,8 +1,9 @@
 import type { EffectSpec, Rgb } from '../types'
 import { defaultParams, slotColor, validParams } from './effectColors'
+import { strings } from '../strings'
 import { WARM_WHITE } from './palette'
 
-export type Group = 'Moving' | 'Pulsing' | 'Rainbow' | 'Static' | 'Other'
+export type Group = keyof typeof strings.effectGroups
 export const GROUPS: Group[] = ['Moving', 'Pulsing', 'Rainbow', 'Static', 'Other']
 export const PREVIEW_PIXELS = 30
 
@@ -11,8 +12,6 @@ type Draw = (seconds: number, params: Params) => Rgb[]
 
 interface Preview {
   group: Group
-  name: string
-  description: string
   color: EffectSpec['color']
   params?: EffectSpec['params']
   draw: Draw
@@ -100,8 +99,6 @@ const PREVIEWS = new Map<string, Preview>(
   Object.entries<Preview>({
     color_chase: {
       group: 'Moving',
-      name: 'Color Chase',
-      description: 'A short block of light runs from one end to the other.',
       color: 'one',
       draw: (t, p) => {
         const head = steps(t, 20) % (N + 4)
@@ -110,8 +107,6 @@ const PREVIEWS = new Map<string, Preview>(
     },
     color_wipe: {
       group: 'Moving',
-      name: 'Color Wipe',
-      description: 'The color fills the strip pixel by pixel, then clears it the same way.',
       color: 'one',
       draw: (t, p) => {
         const step = steps(t, 20) % (2 * N)
@@ -120,8 +115,6 @@ const PREVIEWS = new Map<string, Preview>(
     },
     random_bounce: {
       group: 'Moving',
-      name: 'Random Bounce',
-      description: 'A dot in a random color bounces from end to end.',
       color: 'none',
       draw: (t) => {
         const [head, direction] = bounce(steps(t, 20))
@@ -130,8 +123,6 @@ const PREVIEWS = new Map<string, Preview>(
     },
     color_ripple: {
       group: 'Moving',
-      name: 'Ripple',
-      description: 'A soft spot of light travels along the strip.',
       color: 'one',
       draw: (t, p) => {
         const center = steps(t, 12) % N
@@ -140,50 +131,36 @@ const PREVIEWS = new Map<string, Preview>(
     },
     scanner_effect: {
       group: 'Moving',
-      name: 'Scanner',
-      description: 'A dot with a fading tail sweeps back and forth.',
       color: 'one',
       draw: scanner,
     },
     theater_chase: {
       group: 'Moving',
-      name: 'Theater Chase',
-      description: 'Every third pixel is lit, and the pattern steps along.',
       color: 'one',
       draw: (t, p) => theaterChase(t, () => own(p)),
     },
     yoyo_theater: {
       group: 'Moving',
-      name: 'Yoyo',
-      description: 'A point runs out and back, with the strip dimly lit behind it.',
       color: 'one',
       draw: yoyo,
     },
     blink: {
       group: 'Pulsing',
-      name: 'Blink',
-      description: 'The whole strip turns on and off at an even pace.',
       color: 'one',
       draw: (t, p) => fill(steps(t, 2) % 2 ? BLACK : own(p)),
     },
     breathing_effect: {
       group: 'Pulsing',
-      name: 'Breathing',
-      description: 'The color slowly brightens and dims.',
       color: 'one',
       draw: (t, p) => fill(scale(own(p), 1 - Math.abs((t % 4) / 2 - 1))),
     },
     fade: {
       group: 'Pulsing',
-      name: 'Fade',
-      description: 'The strip blends from one color to another and back.',
       color: 'two',
       draw: fade,
     },
     sparkle: {
       group: 'Pulsing',
-      name: 'Sparkle',
-      description: 'Random pixels light up at different brightness, then new ones take their place.',
       color: 'one',
       draw: (t, p) => {
         const round = steps(t, 1.25)
@@ -192,15 +169,11 @@ const PREVIEWS = new Map<string, Preview>(
     },
     strobe: {
       group: 'Pulsing',
-      name: 'Strobe',
-      description: 'Three short flashes, then a pause.',
       color: 'one',
       draw: strobe,
     },
     rainbow_bounce: {
       group: 'Rainbow',
-      name: 'Bounce',
-      description: 'A rainbow slides back and forth.',
       color: 'none',
       draw: (t) => {
         const [shift] = bounce(steps(t, 14))
@@ -209,8 +182,6 @@ const PREVIEWS = new Map<string, Preview>(
     },
     rainbow_comet: {
       group: 'Rainbow',
-      name: 'Comet',
-      description: 'A short rainbow comet runs along the strip.',
       color: 'none',
       draw: (t) => {
         const head = steps(t, 12) % N
@@ -219,36 +190,26 @@ const PREVIEWS = new Map<string, Preview>(
     },
     custom_rainbow_cycle: {
       group: 'Rainbow',
-      name: 'Custom Colors',
-      description: 'Your own list of colors flows along the strip.',
       color: 'list',
       draw: (t, p) => cycle(t, (position) => customWheel(position, p.colors as Rgb[])),
     },
     rainbow_cycle: {
       group: 'Rainbow',
-      name: 'Cycle',
-      description: 'The whole rainbow flows along the strip.',
       color: 'none',
       draw: (t) => cycle(t, wheel),
     },
     theater_chase_rainbow: {
       group: 'Rainbow',
-      name: 'Theater Chase',
-      description: 'Every third pixel is lit, steps along and changes color.',
       color: 'none',
       draw: (t) => theaterChase(t, (base, round) => wheel((base * 8 + round * 16) % 255)),
     },
     ranges: {
       group: 'Static',
-      name: 'Ranges',
-      description: 'Parts of the strip in their own colors, set from Home Assistant.',
       color: 'none',
       draw: () => strip((i) => (i < 8 ? [0, 255, 0] : i >= 11 && i < 19 ? [255, 90, 0] : i >= 22 ? [255, 0, 0] : BLACK)),
     },
     custom_fill: {
       group: 'Static',
-      name: 'Partial Fill',
-      description: 'Only the first part of the strip is lit.',
       color: 'one',
       params: [{ name: 'percentage', min: 0, max: 100, default: 50, label: '' }],
       draw: (_, p) => {
@@ -259,11 +220,17 @@ const PREVIEWS = new Map<string, Preview>(
   }),
 )
 
-export function effectInfo(effect: EffectSpec): { group: Group; name: string; description: string } {
-  const preview = PREVIEWS.get(effect.name)
-  if (!preview) return { group: 'Other', name: effect.label, description: '' }
-  const { group, name, description } = preview
-  return { group, name, description }
+/** The texts of an effect. An effect without a preview is new on the server: it keeps the server's label. */
+export function effectInfo(effect: EffectSpec): { group: Group; groupName: string; name: string; description: string } {
+  const group = PREVIEWS.get(effect.name)?.group ?? 'Other'
+  // An effect name comes from the server, so it can be a name that every object has, such as "constructor".
+  const text = (texts: Record<string, string>) => (Object.hasOwn(texts, effect.name) ? texts[effect.name] : undefined)
+  return {
+    group,
+    groupName: strings.effectGroups[group],
+    name: text(strings.effectNames) ?? effect.label,
+    description: text(strings.effectDescriptions) ?? '',
+  }
 }
 
 export function frame(effectName: string, seconds: number, params: Record<string, unknown>): Rgb[] {

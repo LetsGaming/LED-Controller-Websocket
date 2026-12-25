@@ -30,8 +30,8 @@ export function useStateLines(source: () => Source) {
     if (!on) return strings.off
     const spec = effects.value?.find(({ name }) => name === effect)
     if (!spec) return strings.on
-    const { group, name } = effectInfo(spec)
-    return strings.onWithEffect(group === 'Other' ? name : strings.selectedEffect(group, name))
+    const { group, groupName, name } = effectInfo(spec)
+    return strings.onWithEffect(group === 'Other' ? name : strings.selectedEffect(groupName, name))
   }
 
   const hasValue = computed(() => {

@@ -51,7 +51,7 @@ describe('effectInfo', () => {
 
   it('puts an unknown effect in Other under its catalogue label', () => {
     for (const name of ['new_effect', 'constructor']) {
-      expect(effectInfo(spec(name))).toEqual({ group: 'Other', name: `Label ${name}`, description: '' })
+      expect(effectInfo(spec(name))).toEqual({ group: 'Other', groupName: 'Other', name: `Label ${name}`, description: '' })
     }
   })
 })

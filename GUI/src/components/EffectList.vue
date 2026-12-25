@@ -3,7 +3,7 @@
     <div class="top">
       <div v-if="current" class="hero">
         <EffectPreview class="large" :effect="current.name" :params="params" />
-        <strong>{{ strings.selectedEffect(current.group, current.title) }}</strong>
+        <span class="selected">{{ strings.selectedEffect(current.groupName, current.title) }}</span>
         <span v-if="current.description" class="led-note">{{ current.description }}</span>
       </div>
       <div class="filter" role="group" :aria-label="strings.filter">
@@ -21,8 +21,8 @@
       </div>
     </div>
 
-    <section v-for="section in shown" :key="section.group" :aria-label="section.group">
-      <h2 v-if="!filter" class="heading">{{ section.group }}</h2>
+    <section v-for="section in shown" :key="section.group" :aria-label="strings.effectGroups[section.group]">
+      <h2 v-if="!filter" class="led-heading heading">{{ strings.effectGroups[section.group] }}</h2>
       <ul class="tiles">
         <li v-for="item in section.items" :key="item.name">
           <button
@@ -69,8 +69,8 @@ const filter = ref<Group | null>(null)
 const items = computed(() =>
   props.effects
     .map((effect) => {
-      const { group, name: title, description } = effectInfo(effect)
-      return { name: effect.name, group, title, description }
+      const { group, groupName, name: title, description } = effectInfo(effect)
+      return { name: effect.name, group, groupName, title, description }
     })
     .sort((a, b) => a.title.localeCompare(b.title)),
 )
@@ -83,7 +83,7 @@ const sections = computed(() =>
 const shown = computed(() => sections.value.filter(({ group }) => !filter.value || group === filter.value))
 const filters = computed(() => [
   { value: null, label: strings.allEffects },
-  ...sections.value.map(({ group }) => ({ value: group, label: group })),
+  ...sections.value.map(({ group }) => ({ value: group, label: strings.effectGroups[group] })),
 ])
 
 const color = computed(() => {
@@ -149,9 +149,10 @@ const color = computed(() => {
 }
 
 .heading {
-  margin: 0 0 var(--led-space-2);
-  color: var(--led-muted);
-  font-size: var(--led-font-meta);
+  margin-bottom: var(--led-space-2);
+}
+
+.selected {
   font-weight: var(--led-weight-strong);
 }
 
