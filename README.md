@@ -6,7 +6,7 @@ Control addressable LED strips (WS2812B and other WS281x) from your phone, your 
 
 ## Features
 
-- **Web app** for color, brightness and 18 animated effects, each with a live preview
+- **Web app** for color, brightness and 19 effects, each with a live preview
 - **Several strips**, controlled one by one or all at once
 - **Home Assistant**: each strip shows up by itself as a light with effects (MQTT discovery)
 - **Schedule**: on at a time or around sunset, off at a time you set. Editable in the web app and Home Assistant

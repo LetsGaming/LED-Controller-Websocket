@@ -47,7 +47,7 @@ Replace the address with the address of your server. A fresh Pi needs a reboot a
 | `--pin N` | GPIO pin of the strip (`strip.LED_PIN`) | 0 to 40 |
 | `--name NAME` | strip name. Written to a systemd drop-in, so it needs the service | 1 to 128 characters, no control characters |
 | `--no-schedule` | turn the sunset schedule off (`sunset_provider.disable_provider`). No effect after a schedule change in the web app or Home Assistant: turn it off there | none |
-| `--reboot` | reboot at the end if the boot settings changed in this run | none |
+| `--reboot` | reboot at the end if the boot settings changed in this run, or if the audio module is still loaded | none |
 | `--no-system` | do not use apt and do not change the boot settings | none |
 | `--no-service` | do not touch systemd, unit files, users or file owners. Cannot be used with `--name` | none |
 | `--version vX.Y.Z` | install this release instead of the latest | a release tag |
@@ -80,6 +80,8 @@ To undo the system changes:
 2. Delete the line `blacklist snd_bcm2835` from `/etc/modprobe.d/snd-blacklist.conf`, or delete the file if it holds nothing else.
 3. Delete `/etc/systemd/system/led-client.service.d/10-name.conf`, then run `sudo systemctl daemon-reload`.
 4. Reboot.
+
+To remove the software as well, see [Remove the software](pi-operation.md#remove-the-software).
 
 `--no-system` and `--no-service` skip the system step. `led-update` never changes the boot settings, packages or the strip name. It also does not accept the client options.
 

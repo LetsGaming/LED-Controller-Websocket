@@ -96,7 +96,7 @@ sudo bash install.sh client --leds 144 --pin 18
 
 ## Undo the system changes
 
-The installer changes three things outside `/opt/led-controller`. None of this is tested on hardware.
+The installer changes three system settings on a strip Pi. None of this is tested on hardware.
 
 1. The boot config (`/boot/firmware/config.txt`, or `/boot/config.txt`): copy the backup back with `sudo cp /boot/firmware/config.txt.led-backup /boot/firmware/config.txt`.
 2. `/etc/modprobe.d/snd-blacklist.conf`: delete the line `blacklist snd_bcm2835`, or the file if it holds nothing else.
@@ -104,12 +104,28 @@ The installer changes three things outside `/opt/led-controller`. None of this i
 
 Reboot after step 1 or 2. Packages that apt installed stay. Run the installer with `--no-system` to keep it away from the boot settings and apt.
 
+## Remove the software
+
+There is no uninstall command. These commands remove what the installer put outside the boot settings. They are not tested on hardware.
+
+```bash
+sudo systemctl disable --now led-client led-server
+sudo rm -f /etc/systemd/system/led-client.service /etc/systemd/system/led-server.service
+sudo rm -rf /etc/systemd/system/led-client.service.d
+sudo systemctl daemon-reload
+sudo rm -f /usr/local/bin/led-update
+sudo rm -rf /opt/led-controller
+sudo userdel led
+```
+
+A machine with only one part reports the other unit as missing. That is harmless. `/opt/led-controller` holds your `config.json`, with the MQTT password on a server, and the saved state of the strip. Copy what you want to keep first. The user `led` exists only on a server. A unit file with the suffix `.bak` in `/etc/systemd/system` is from an install before this one: delete it too.
+
 ## Move from a cloned install
 
 These steps assume a clone in `/opt/LED-Controller-Websocket`. Use your path if it differs. Read the [upgrade notes](upgrading.md) too.
 
 1. Stop every client or server that you started by hand.
-2. Run the installer ([Install guide](install.md)). It stops an old `led-client` or `led-server` service, saves its unit file with the suffix `.bak` and replaces it. It does not start the new service.
+2. Run the installer ([Install guide](install.md)). It stops an old `led-client` or `led-server` service, saves its unit file with the suffix `.bak` and replaces it. It does not start the new server. It starts the new client when it knows the server address, so stop the client before you copy files: `sudo systemctl stop led-client`. A running client would write its own state over the copied `saved_animation.json`.
 3. Copy your files. On a Pi:
 
    ```bash

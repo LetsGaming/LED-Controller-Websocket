@@ -21,7 +21,7 @@ client options (applied to config.json on every run that gives them):
   --pin N              GPIO pin of the strip
   --name NAME          strip name (a systemd drop-in, needs the service)
   --no-schedule        turn the sunset schedule off
-  --reboot             reboot at the end if the boot settings changed
+  --reboot             reboot at the end if the boot needs it (boot settings changed, audio still loaded)
   --no-system          do not use apt and do not change boot settings
   Missing values are asked for on a first install, when the terminal can be read.
   Without --no-system and --no-service, the client install also does this:

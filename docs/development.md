@@ -97,4 +97,19 @@ To open the GUI from a phone or a second machine:
 2. Start the GUI with `npm run dev -- --host`.
 3. Add the GUI address (for example `http://192.168.2.10:5173`) to `api.allowed_origins` and restart the server.
 
+## Checks
+
+CI runs these. Run them before you open a pull request:
+
+```bash
+pip install -r requirements-dev.txt websockets pytz requests
+ruff check .
+pytest Client/tests
+pytest Server/tests
+pytest tests/e2e
+cd GUI && npm run lint && npm run test:unit && npm run build
+```
+
+The client tests use a fake LED driver from `tests/fakes`, so they need no hardware. Three server tests need the `mosquitto` broker and are skipped without it. `deploy/test-install.sh` and `deploy/test-build.sh` need Linux.
+
 For a static build, run `npm run build` and serve `GUI/dist` with any web server. The build contains the values of `config.json`, so build again after a change. Add the address of that web server to `allowed_origins`.

@@ -1,6 +1,6 @@
 # Home Assistant
 
-The server can publish each connected strip to Home Assistant (HA) over MQTT. HA creates one device for each strip, with one RGB light, four sliders and two power sensors. The web GUI continues to work.
+The server can publish each connected strip to Home Assistant (HA) over MQTT. HA creates one device for each strip, with one RGB light, four sliders, two power sensors and five schedule controls. The web GUI continues to work.
 
 ## Requirements
 

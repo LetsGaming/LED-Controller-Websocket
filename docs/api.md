@@ -79,7 +79,7 @@ An error response is `{"error": {"code": str, "message": str}}`.
 | 409 | `strip_connected` | the strip to clear from Home Assistant is connected |
 | 413 | `invalid_body` | body over 64 KiB |
 | 500 | `internal` | unexpected server error |
-| 502 | `strip_error` | the strip rejected the command, or disconnected before it replied |
+| 502 | `strip_error` | the strip rejected the command, or disconnected before it replied. The strip, not the server, rejects a range past its last LED and a schedule change on a strip without a schedule |
 | 503 | `mqtt_disabled` | the MQTT bridge is not running |
 | 504 | `strip_timeout` | no reply from the strip in time |
 
@@ -107,7 +107,7 @@ Extra parameters:
 
 | Effect | Parameter | Min | Max | Default | Label |
 |---|---|---|---|---|---|
-| all except `white`, `custom_color`, `custom_fill` | `speed` | 1 | 100 | 50 (`strobe`, `theater_chase`, `theater_chase_rainbow`: 100) | Speed |
+| all except `white`, `custom_color`, `custom_fill`, `ranges` | `speed` | 1 | 100 | 50 (`strobe`, `theater_chase`, `theater_chase_rainbow`: 100) | Speed |
 | `custom_fill` | `percentage` | 0 | 100 | 50 | Filled part (%) |
 | `sparkle` | `sparkle_count` | 1 | 100 | 20 | Sparkles |
 | `scanner_effect` | `tail_length` | 1 | 50 | 8 | Tail length |
