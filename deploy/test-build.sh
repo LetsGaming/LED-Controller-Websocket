@@ -69,6 +69,9 @@ check_archive() {
 check_archive led-client Client main.py
 check_archive led-server Server app.py web/index.html
 
+grep -Eq '"allowed_origins": *\[ *\]' "$work/led-server/config_structure.json" ||
+  fail "the shipped server config allows a web origin"
+
 web=$work/led-server/web
 ! grep -rEq 'https?://localhost|baseUrl:["'\''`]https?:' "$web" || fail "bundle has an absolute API base URL"
 grep -rEq '/led/' "$web/assets" || fail "bundle has no API paths"
