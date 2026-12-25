@@ -1,6 +1,7 @@
 <template>
-  <span class="color-bar" :class="{ unknown: !rgb }" aria-hidden="true">
-    <span v-if="rgb" class="fill" :style="{ backgroundColor: cssColor(rgb) }" />
+  <span class="color-bar" :class="{ unknown: !rgb }">
+    <span v-if="rgb" class="fill" :style="{ backgroundColor: cssColor(rgb) }" aria-hidden="true" />
+    <span v-if="rgb && label" class="led-visually-hidden">{{ label }}</span>
   </span>
 </template>
 
@@ -8,7 +9,7 @@
 import { cssColor } from '../lib/color'
 import type { Rgb } from '../types'
 
-defineProps<{ rgb: Rgb | null }>()
+defineProps<{ rgb: Rgb | null; label?: string }>()
 </script>
 
 <style scoped>

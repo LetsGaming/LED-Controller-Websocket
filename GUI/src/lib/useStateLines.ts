@@ -52,5 +52,12 @@ export function useStateLines(source: () => Source) {
     return power
   })
 
-  return { hasValue, lines }
+  /** What assistive technology hears when the state changes. The age is left out: it changes every minute. */
+  const announcement = computed(() => {
+    const { freshness } = source()
+    if (freshness === 'failed') return strings.notResponding
+    return freshness === 'never' ? strings.reading : ''
+  })
+
+  return { hasValue, lines, announcement }
 }

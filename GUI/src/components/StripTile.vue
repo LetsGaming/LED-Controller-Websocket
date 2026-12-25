@@ -6,8 +6,11 @@
       <span class="state">
         <span v-for="line in lines" :key="line">{{ line }}</span>
       </span>
-      <ColorBar :rgb="hasValue ? strip.state.rgb_color : null" />
+      <ColorBar :rgb="color" :label="color ? colorName(color) : undefined" />
     </button>
+    <span class="led-visually-hidden" role="status">{{
+      announcement && strings.stripFailed(strip.name, announcement)
+    }}</span>
     <PowerButton
       :on="hasValue ? strip.state.on : null"
       :strip-name="strip.name"
@@ -17,6 +20,8 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
+import { colorName } from '../lib/palette'
 import { useStateLines } from '../lib/useStateLines'
 import type { Freshness } from '../state/strips'
 import { strings } from '../strings'
@@ -27,12 +32,13 @@ import PowerButton from './PowerButton.vue'
 const props = defineProps<{ strip: Strip; freshness: Freshness; updatedAt: number | null }>()
 const emit = defineEmits<{ open: []; power: [next: boolean] }>()
 
-const { hasValue, lines } = useStateLines(() => ({
+const { hasValue, lines, announcement } = useStateLines(() => ({
   freshness: props.freshness,
   updatedAt: props.updatedAt,
   on: props.strip.state.on,
   effect: props.strip.state.effect,
 }))
+const color = computed(() => (hasValue.value ? props.strip.state.rgb_color : null))
 </script>
 
 <style scoped>

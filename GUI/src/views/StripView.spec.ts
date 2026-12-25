@@ -222,6 +222,8 @@ describe('StripView', () => {
     expect(wrapper.text()).toContain(strings.serverDown)
     await press(wrapper, strings.retry)
     expect(wrapper.text()).not.toContain(strings.serverDown)
+    // The Retry button is gone, and the focus must not fall back to the page.
+    expect(document.activeElement?.tagName).toBe('H1')
   })
 
   const deferred = () => {

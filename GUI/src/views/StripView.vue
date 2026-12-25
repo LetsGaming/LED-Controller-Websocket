@@ -7,15 +7,16 @@
           <p class="led-note state">
             <span v-for="line in lines" :key="line">{{ line }}</span>
           </p>
+          <span class="led-visually-hidden" role="status">{{ announcement }}</span>
         </div>
 
-        <InlineMessage v-if="serverDown" :text="`${strings.serverDown}. ${strings.checkServer}`" retry @retry="read" />
-        <InlineMessage v-else-if="status === 'failed'" :text="strings.checkStrip" retry @retry="read" />
+        <InlineMessage v-if="serverDown" :text="`${strings.serverDown}. ${strings.checkServer}`" retry @retry="retry" />
+        <InlineMessage v-else-if="status === 'failed'" :text="strings.checkStrip" retry @retry="retry" />
 
         <div v-if="strip || status !== 'failed'" class="led-columns">
           <div class="led-column">
             <div class="preview" :class="{ muted: status === 'stale' || status === 'failed' }">
-              <ColorBar :rgb="state?.rgb_color ?? null" />
+              <ColorBar :rgb="state?.rgb_color ?? null" :label="state?.rgb_color ? colorName(state.rgb_color) : undefined" />
               <PowerButton :on="state?.on ?? null" :strip-name="name" @toggle="power" />
             </div>
             <InlineMessage v-if="error?.area === 'power'" :text="error.text" />
@@ -62,6 +63,8 @@ import LightPanel from '../components/LightPanel.vue'
 import PageHeader from '../components/PageHeader.vue'
 import PowerButton from '../components/PowerButton.vue'
 import ScheduleSettings from '../components/ScheduleSettings.vue'
+import { keepFocus } from '../lib/keepFocus'
+import { colorName } from '../lib/palette'
 import { useLatest } from '../lib/useLatest'
 import { usePageEntry } from '../lib/usePageEntry'
 import { useRemount } from '../lib/useRemount'
@@ -84,7 +87,7 @@ const name = computed(() => strip.value?.name ?? strings.unknownStrip)
 const header = ref<InstanceType<typeof PageHeader> | null>(null)
 usePageEntry(name, () => header.value?.focus())
 const status = computed(() => store.freshness(id))
-const { hasValue, lines } = useStateLines(() => ({
+const { hasValue, lines, announcement } = useStateLines(() => ({
   freshness: status.value,
   updatedAt: store.updatedAt(id),
   on: strip.value?.state.on,
@@ -100,6 +103,11 @@ async function read(): Promise<void> {
   await store.refreshOne(id)
   // A single read cannot tell a missing strip from a missing server; the list can.
   if (serverDown.value || store.freshness(id) === 'failed') await store.refresh()
+}
+
+async function retry(): Promise<void> {
+  await read()
+  await keepFocus(() => header.value?.focus())
 }
 
 useViewPolling(() => {

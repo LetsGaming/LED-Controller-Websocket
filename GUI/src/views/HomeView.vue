@@ -4,7 +4,7 @@
       <div class="led-page">
         <h1 ref="heading" class="led-title" tabindex="-1">{{ strings.appTitle }}</h1>
 
-        <InlineMessage v-if="serverDown" :text="`${strings.serverDown}. ${strings.checkServer}`" retry @retry="refresh" />
+        <InlineMessage v-if="serverDown" :text="`${strings.serverDown}. ${strings.checkServer}`" retry @retry="retryAll" />
         <p v-else-if="!loaded" class="led-note">{{ strings.reading }}</p>
         <div v-else-if="!strips.length">
           <p class="led-note">{{ strings.noStrips }}</p>
@@ -42,6 +42,7 @@ import { reactive, ref, watch } from 'vue'
 import type { ApiError } from '../api/client'
 import InlineMessage from '../components/InlineMessage.vue'
 import StripTile from '../components/StripTile.vue'
+import { keepFocus } from '../lib/keepFocus'
 import { useLatest } from '../lib/useLatest'
 import { usePageEntry } from '../lib/usePageEntry'
 import { useViewPolling } from '../lib/useViewPolling'
@@ -70,10 +71,18 @@ async function power(id: string, on: boolean): Promise<void> {
   if (error && isLatest()) errors.set(id, error)
 }
 
+const focusHeading = () => heading.value?.focus()
+
+async function retryAll(): Promise<void> {
+  await refresh()
+  await keepFocus(focusHeading)
+}
+
 async function retry(id: string): Promise<void> {
   errors.delete(id)
   await refreshOne(id)
   if (freshness(id) === 'failed') await refresh()
+  await keepFocus(focusHeading)
 }
 
 // An unreachable command is old news once the server state changes.

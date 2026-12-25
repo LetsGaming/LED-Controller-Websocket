@@ -87,6 +87,8 @@ describe('HomeView', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('Desk')
     expect(wrapper.text()).not.toContain(strings.serverDown)
+    // The Retry button is gone, and the focus must not fall back to the page.
+    expect(document.activeElement?.tagName).toBe('H1')
   })
 
   it('says how to connect a strip when there is none', async () => {

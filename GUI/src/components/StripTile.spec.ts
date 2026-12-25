@@ -18,6 +18,14 @@ describe('StripTile', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 
+  it('names the color in the body and announces a strip that stops responding', async () => {
+    const wrapper = tile('fresh')
+    expect(wrapper.get('button').text()).toContain(strings.colorNames.red)
+    expect(wrapper.get('[role="status"]').text()).toBe('')
+    await wrapper.setProps({ freshness: 'failed' })
+    expect(wrapper.get('[role="status"]').text()).toBe(`Desk: ${strings.notResponding}`)
+  })
+
   it('opens from the body and toggles power in place', async () => {
     const wrapper = tile('fresh')
     const [body, power] = wrapper.findAll('button')
