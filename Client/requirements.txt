@@ -2,3 +2,8 @@ rpi_ws281x==5.0.0
 websockets==17.4
 pytz==2026.6
 requests==2.34.2
+# Indirect packages, pinned so that an install cannot pull a newer release by itself.
+certifi==2026.11.20
+charset-normalizer==3.5.3
+idna==3.22
+urllib3==2.8.1
