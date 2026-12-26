@@ -11,6 +11,12 @@ WorkingDirectory=/opt/led-controller/server
 ExecStart=/opt/led-controller/server/.venv/bin/python app.py
 Restart=on-failure
 RestartSec=5
+# The server only reads its install and writes its logs.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=read-only
+ProtectSystem=strict
+ReadWritePaths=/opt/led-controller/server/logs
 
 [Install]
 WantedBy=multi-user.target
