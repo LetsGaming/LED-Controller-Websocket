@@ -124,6 +124,16 @@ describe('AllStripsView', () => {
     expect(alerts(wrapper)).toHaveLength(2)
   })
 
+  it('says to how many strips a power command went, and nothing after a failure', async () => {
+    const wrapper = await open()
+    expect(wrapper.get('.sent').text()).toBe('')
+    await press(wrapper, strings.allOff)
+    expect(wrapper.get('.sent').text()).toBe(strings.sentTo(1))
+    api.allPower.mockResolvedValue(mixed)
+    await press(wrapper, strings.allOn)
+    expect(wrapper.get('.sent').text()).toBe('')
+  })
+
   it('ignores an older answer that arrives last', async () => {
     const first = deferred()
     const second = deferred()

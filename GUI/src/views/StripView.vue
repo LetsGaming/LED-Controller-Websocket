@@ -11,7 +11,12 @@
         </div>
 
         <InlineMessage v-if="serverDown" :text="`${strings.serverDown}. ${strings.checkServer}`" retry @retry="retry" />
-        <InlineMessage v-else-if="status === 'failed'" :text="strings.checkStrip" retry @retry="retry" />
+        <InlineMessage
+          v-else-if="status === 'failed'"
+          :text="strip ? strings.checkStrip : strings.stripNotConnected"
+          retry
+          @retry="retry"
+        />
 
         <div v-if="strip || status !== 'failed'" class="led-columns">
           <div class="led-column">
@@ -156,6 +161,8 @@ const light = (effect: string, params: Record<string, unknown>) =>
 
 <style scoped>
 .state {
+  /* Starts where the title does, beside the back button. */
+  padding-inline-start: calc(var(--led-target) + var(--led-space-2));
   display: flex;
   flex-wrap: wrap;
   column-gap: var(--led-space-3);

@@ -3,7 +3,7 @@ import type { Schedule } from '../types'
 
 /** The schedule in one line, worded so that it cannot be read as the state of the strip. */
 export function scheduleSummary(schedule: Schedule): string {
-  if (!schedule.enabled) return strings.off
+  if (!schedule.enabled) return strings.scheduleNotInUse
   const { on_at_sunset: sunset, on_time: onTime, off_time: offTime, sunset_offset: offset } = schedule
   const events: string[] = []
   if (sunset) {

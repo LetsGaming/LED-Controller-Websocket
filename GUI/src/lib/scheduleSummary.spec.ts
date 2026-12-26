@@ -6,7 +6,7 @@ const schedule: Schedule = { enabled: true, on_at_sunset: false, on_time: '', su
 
 describe('scheduleSummary', () => {
   it.each<[Partial<Schedule>, string]>([
-    [{ enabled: false, on_time: '18:00' }, 'Off'],
+    [{ enabled: false, on_time: '18:00' }, 'Not in use'],
     [{}, 'No times set'],
     [{ on_time: '18:00' }, 'Turns on at 18:00'],
     [{ off_time: '23:30' }, 'Turns off at 23:30'],

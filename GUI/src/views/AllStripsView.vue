@@ -6,9 +6,12 @@
 
         <div class="led-columns">
           <div class="led-column">
-            <div class="power">
-              <button type="button" class="led-button" @click="power(true)">{{ strings.allOn }}</button>
-              <button type="button" class="led-button" @click="power(false)">{{ strings.allOff }}</button>
+            <div>
+              <div class="power">
+                <button type="button" class="led-button" @click="power(true)">{{ strings.allOn }}</button>
+                <button type="button" class="led-button" @click="power(false)">{{ strings.allOff }}</button>
+              </div>
+              <p class="led-note sent" role="status">{{ confirmation }}</p>
             </div>
             <template v-if="errors.power">
               <InlineMessage v-for="(text, index) in errors.power" :key="index" :text="text" />
@@ -91,7 +94,19 @@ async function command(area: Area, send: () => Promise<StripResult[]>) {
   return { accepted, superseded }
 }
 
-const power = (on: boolean) => command('power', () => api.allPower(on))
+// All on and All off change nothing on this screen, so it says that they arrived.
+const confirmation = ref('')
+
+async function power(on: boolean): Promise<void> {
+  confirmation.value = ''
+  let count = 0
+  const { superseded } = await command('power', async () => {
+    const results = await api.allPower(on)
+    count = results.length
+    return results
+  })
+  if (!superseded && !errors.power && count) confirmation.value = strings.sentTo(count)
+}
 
 async function brightness(value: number): Promise<void> {
   const { accepted, superseded } = await command('brightness', () => api.allBrightness(value))

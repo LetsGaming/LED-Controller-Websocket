@@ -126,7 +126,8 @@ const isSelected = (rgb: Rgb) => props.rgb !== null && sameColor(props.rgb, rgb)
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--led-swatch-ring), 1fr));
+  /* Eight colors: two rows of four, so that none is left alone on a row. */
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   justify-items: center;
   gap: var(--led-space-2);
 }

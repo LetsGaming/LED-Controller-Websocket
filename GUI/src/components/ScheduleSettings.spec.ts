@@ -28,6 +28,11 @@ describe('ScheduleSettings', () => {
     document.body.innerHTML = ''
   })
 
+  it('says that the times wait for the schedule to be on', () => {
+    expect(open({ enabled: false }).text()).toContain(strings.scheduleUnused)
+    expect(open().text()).not.toContain(strings.scheduleUnused)
+  })
+
   it('switches the schedule', async () => {
     const wrapper = open()
     const toggle = wrapper.get('[role="switch"]')

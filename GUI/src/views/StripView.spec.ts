@@ -116,6 +116,7 @@ describe('StripView', () => {
     api.listStrips.mockResolvedValue([])
     const wrapper = await open()
     expect(wrapper.text()).toContain(strings.notResponding)
+    expect(wrapper.text()).toContain(strings.stripNotConnected)
     expect(wrapper.findAll('h1')).toHaveLength(1)
     expect(button(wrapper, strings.back).exists()).toBe(true)
     await press(wrapper, strings.retry)
@@ -314,7 +315,7 @@ describe('StripView schedule', () => {
     await flushPromises()
     expect(api.setSchedule).toHaveBeenLastCalledWith('a', { enabled: false })
     expect(wrapper.get('[role="switch"]').attributes('aria-checked')).toBe('false')
-    expect(button(wrapper, strings.off).attributes('aria-expanded')).toBe('true')
+    expect(button(wrapper, strings.scheduleNotInUse).attributes('aria-expanded')).toBe('true')
   })
 
   it('shows why a change failed', async () => {

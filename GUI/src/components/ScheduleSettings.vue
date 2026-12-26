@@ -15,6 +15,8 @@
       </button>
     </div>
 
+    <p v-if="!schedule.enabled" class="led-note">{{ strings.scheduleUnused }}</p>
+
     <div v-for="row in rows" :key="row.label" class="led-field">
       <span aria-hidden="true">{{ row.label }}</span>
       <div class="choices" role="group" :aria-label="row.label">
