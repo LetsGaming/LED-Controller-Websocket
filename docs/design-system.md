@@ -58,7 +58,7 @@ Measured contrast (dark / light): text on surface 15.33 / 17.82; muted on surfac
 | Effect filter | round chips: All and each group that has effects, `aria-pressed` | All shows group headings. Groups: Moving, Pulsing, Rainbow, Static, and Other for an unknown effect. |
 | Effect tile | preview above the name, selected mark, two or more columns | Sorted by name inside a group. Selecting sends no values: the strip uses the values it remembers for that effect, else the defaults. `white` and `custom_color` are not listed: the Color panel covers them. |
 | Parameter | named slider with value | Only the parameters of the selected effect. A number that means little by itself is worded, such as the sunset offset. |
-| Schedule | heading, one-line summary button that opens the settings in place | Closed by default. The summary starts with "Turns", so it cannot be read as the state of the strip. |
+| Schedule | heading, one-line summary button that opens the settings in place | Closed by default. The summary starts with "Turns", so it cannot be read as the state of the strip. A failure shows under the summary, above the settings. |
 | Switch | pill track with a thumb, `role="switch"`, a visible label | For one setting that is on or off. The touch target is `--led-target` high. |
 | Choice row | equal buttons, one filled, `aria-pressed` | Turn on and turn off: Never, Time, Sunset. |
 | Section heading | small, muted, strong (`.led-heading`) | The one heading form inside a screen. |

@@ -5,6 +5,8 @@
       <span class="text">{{ scheduleSummary(schedule) }}</span>
       <ion-icon :icon="open ? chevronUp : chevronDown" aria-hidden="true" />
     </button>
+    <!-- Above the settings, so that a failure stays in sight while they are open. -->
+    <slot />
     <div :id="id">
       <ScheduleSettings
         v-if="open"

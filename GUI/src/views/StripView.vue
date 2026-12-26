@@ -34,8 +34,9 @@
             />
             <InlineMessage v-if="error?.area === 'brightness'" :text="error.text" />
             <template v-if="state?.schedule">
-              <ScheduleBlock :revision="scheduleRevision" :schedule="state.schedule" @change="schedule" />
-              <InlineMessage v-if="error?.area === 'schedule'" :text="error.text" />
+              <ScheduleBlock :revision="scheduleRevision" :schedule="state.schedule" @change="schedule">
+                <InlineMessage v-if="error?.area === 'schedule'" :text="error.text" />
+              </ScheduleBlock>
             </template>
           </div>
 
@@ -126,12 +127,16 @@ useViewPolling(() => {
 const begin = useLatest<Area>()
 
 // A failure counts as success when a newer command of the same area exists, so it changes nothing.
-async function command(area: Area, send: () => Promise<ApiError | null>): Promise<boolean> {
+async function command(
+  area: Area,
+  send: () => Promise<ApiError | null>,
+  describe: (failure: ApiError) => string = messageFor,
+): Promise<boolean> {
   const { isLatest } = begin(area)
   error.value = null
   const failure = await send()
   if (!isLatest()) return true
-  if (failure) error.value = { area, text: messageFor(failure) }
+  if (failure) error.value = { area, text: describe(failure) }
   return !failure
 }
 
@@ -140,7 +145,10 @@ const brightness = async (value: number) => {
   if (!(await command('brightness', () => store.setBrightness(id, value)))) await remount()
 }
 const schedule = async (changes: Partial<Schedule>) => {
-  if (!(await command('schedule', () => store.setSchedule(id, changes)))) await remount(scheduleRevision)
+  // The strip refuses sunset when it has no location and may not look one up.
+  const describe = (failure: ApiError) =>
+    changes.on_at_sunset && failure.code === 'invalid_args' ? strings.sunsetUnavailable : messageFor(failure)
+  if (!(await command('schedule', () => store.setSchedule(id, changes), describe))) await remount(scheduleRevision)
 }
 const light = (effect: string, params: Record<string, unknown>) =>
   command('light', () => store.startEffect(id, effect, params))

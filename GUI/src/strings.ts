@@ -40,6 +40,7 @@ export const strings = {
   mode: 'Mode',
   schedule: 'Schedule',
   useSchedule: 'Use the schedule',
+  sunsetUnavailable: "This strip cannot find the sunset time. Set its location in the strip's configuration, or choose a time.",
   scheduleNoTimes: 'No times set',
   scheduleTurns: (events: string) => `Turns ${events}`,
   scheduleOnAt: (time: string) => `on at ${time}`,

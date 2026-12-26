@@ -328,6 +328,17 @@ describe('StripView schedule', () => {
     expect(wrapper.find('[role="switch"]').exists()).toBe(true)
   })
 
+  it('says why sunset cannot be chosen, above the settings', async () => {
+    const wrapper = await show({ schedule })
+    api.setSchedule.mockRejectedValue(new (await import('../api/client')).ApiError('http', 'invalid_args'))
+    await press(wrapper, strings.scheduleNoTimes)
+    await press(wrapper, strings.atSunset)
+    const alert = wrapper.get('[role="alert"]')
+    expect(alert.text()).toBe(strings.sunsetUnavailable)
+    const follows = alert.element.compareDocumentPosition(wrapper.get('[role="switch"]').element)
+    expect(follows & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('keeps a half-typed time when a brightness command fails', async () => {
     const wrapper = await show({ schedule: { ...schedule, off_time: '23:00' } })
     api.setBrightness.mockRejectedValue(await failure())
