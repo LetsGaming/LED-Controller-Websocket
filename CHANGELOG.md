@@ -5,6 +5,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-26
+
+Strips now need a key. Update the server with `sudo led-update`, print the command with `sudo led-update --strip-command`, and run it on every strip Pi. Until then a strip is offline.
+
+### Added
+
+- A strip key. The server creates it, and only strips that send it are accepted.
+- `sudo led-update --strip-command` prints the one command that adds a new strip or updates an existing one.
+- The `--key` option of the installer.
+- The web app says how many strips were refused.
+- `GET /led/strips` returns `refused`.
+
+### Changed
+
+- The documentation is rewritten. `pi-operation.md` and `upgrading.md` became `operation.md`, `wiring-parts.md` is part of `wiring.md`, and all settings are in `configuration.md`.
+
+### Fixed
+
+- Choosing Sunset on a strip that may not look up its location now says why it is refused.
+
 ## [2.9.0] - 2026-12-26
 
 Update the server with `sudo led-update` on the server, and each strip with `sudo led-update` on its Pi.
@@ -34,4 +54,3 @@ Update the server with `sudo led-update` on the server, and each strip with `sud
 - The web app keeps an accepted command on screen, and no longer shows the failure of an older one.
 - The custom color picker no longer shows red for a strip that reports no color.
 - Each screen has its own page title and moves the keyboard focus to its heading.
-
