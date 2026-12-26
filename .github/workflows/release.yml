@@ -1,8 +1,11 @@
 name: Release
 
+# Push a tag like v1.2.3 to publish a release. A manual run does the checks and the build, and
+# publishes nothing.
 on:
   push:
-    tags: ['v*']
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -11,7 +14,6 @@ jobs:
   gates:
     uses: ./.github/workflows/ci.yml
 
-  # Runs the code of npm packages, so it gets no token that can write.
   build:
     needs: gates
     runs-on: ubuntu-latest
@@ -23,29 +25,18 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-      - run: bash deploy/build-release.sh "$GITHUB_REF_NAME" "$RUNNER_TEMP/release"
+      - env:
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.0.0-dev' }}
+        run: bash deploy/build-release.sh "$VERSION" "$RUNNER_TEMP/release"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release
+          name: release-files
           path: ${{ runner.temp }}/release
-          if-no-files-found: error
 
-  publish:
+  release:
     needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
     permissions:
       contents: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release
-          path: ${{ runner.temp }}/release
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          flags=(--verify-tag --title "$GITHUB_REF_NAME" --generate-notes)
-          if [[ $GITHUB_REF_NAME == *-* ]]; then flags+=(--prerelease); fi
-          cd "$RUNNER_TEMP/release"
-          gh release create "$GITHUB_REF_NAME" led-client.tar.gz led-server.tar.gz install.sh SHA256SUMS             --repo "$GITHUB_REPOSITORY" "${flags[@]}"
+    uses: LetsGaming/workflows/.github/workflows/release.yml@v1
+    with:
+      artifact: release-files
