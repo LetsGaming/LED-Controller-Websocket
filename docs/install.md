@@ -1,108 +1,121 @@
 # Install
 
-How to install the server and the strip clients from a release. For the short version, see the [README](../README.md#quick-start).
+The installer downloads the latest [release](https://github.com/LetsGaming/LED-Controller-Websocket/releases), checks its checksums and sets up a systemd service. To run the code from a clone instead, see [Development](development.md).
 
-The installer downloads the latest [release](https://github.com/LetsGaming/LED-Controller-Websocket/releases) and checks its checksums. To run the code from a clone instead, see [Development](development.md). The client has not yet run on a real LED strip. CI installs it on a machine without LED hardware and does not start it.
+## What you need
 
-## Requirements
-
-- Python 3.11 or newer on the server and on every Pi, with `python3-venv` and `curl`. On a Raspberry Pi this means Raspberry Pi OS Bookworm or newer: Bullseye has Python 3.9, and the installer stops with a message. CI tests Python 3.11. Python 3.13 (Trixie) is untested with this project's pinned LED driver.
 - Linux with systemd on the server and on every Pi
-- Internet access during the install and each update: the installer downloads the release from GitHub and the Python packages with pip
-- Root access (`sudo`). The installer creates `/opt/led-controller`, a systemd unit and, for the server, the user `led`.
-- A Raspberry Pi with a WS281x strip. The pinned `rpi_ws281x` 5.0.0 does not support the Raspberry Pi 5.
+- Python 3.11 or newer, with `curl` (on a Pi that means Raspberry Pi OS Bookworm or newer, because Bullseye only has Python 3.9)
+- Root access (`sudo`)
+- Internet during install and updates, for GitHub and the Python packages
+- For each strip a Raspberry Pi Zero W, Zero 2 W, 3 or 4. The Pi 5 does not work with the LED driver this project uses.
 
 ## Server
 
 ```bash
 curl -fLO https://github.com/LetsGaming/LED-Controller-Websocket/releases/latest/download/install.sh
 sudo bash install.sh server
-```
-
-The installer enables the service and does not start it. Edit the settings ([Server settings](../Server/README.md)), then start:
-
-```bash
-sudo nano /opt/led-controller/server/config.json
 sudo systemctl start led-server
 ```
 
-Open `http://<server>:5000` (the port is `api.port`). The server serves the GUI itself. The GUI needs no configuration and no `allowed_origins` entry. Open the API port and the hub port (`websocket.port`, default 8888) in the firewall of the server. The Pis only connect out to the hub and need no open port.
+The installer installs into `/opt/led-controller/server`, creates the user `led`, creates the strip key and enables the service without starting it. At the end it prints the command for your strips.
 
-## Strip client (on each Raspberry Pi)
+The web app is at `http://<server>:5000`. Open the ports 5000 (web) and 8888 (strips) in the firewall of the server. The Pis only connect out, so they need no open port.
 
-Wire the strip first ([Wiring](wiring.md)). Then run one command:
+## Add a strip
+
+Wire it first ([Wiring](wiring.md)). Then run the command the server printed on the strip Pi:
 
 ```bash
-curl -fLO https://github.com/LetsGaming/LED-Controller-Websocket/releases/latest/download/install.sh
-sudo bash install.sh client --server 192.168.2.10 --leds 150 --name "Living room" --reboot
+curl -fsSL https://github.com/LetsGaming/LED-Controller-Websocket/releases/latest/download/install.sh | sudo bash -s -- client --server 192.168.2.10 --key <key> --reboot
 ```
 
-Replace the address with the address of your server. A fresh Pi needs a reboot after the audio change. Without `--reboot` the installer prints "reboot now: sudo reboot" instead. The `--name` option needs a client release that supports `LED_NAME` (this release or newer). All options are optional:
+The server prints the command without `--reboot`. A fresh Pi needs one reboot (because of the audio change below), so add it, or run `sudo reboot` yourself.
 
-| Option | Meaning | Allowed values |
+On the first install the installer asks for what you did not give: the server address, the number of LEDs and a name. Press Enter to keep the default.
+
+The server address the command holds is the IP of the server at that moment. If you use a host name like `pi-server.local`, replace it.
+
+### The strip key
+
+A strip is only accepted if it sends the key of your server. That way not every device on the network can pose as a strip and fill up Home Assistant.
+
+- Show the command with the key: `sudo led-update --strip-command` (on the server)
+- Give an existing strip the key: run that command on its Pi. It updates the strip and keeps all other settings.
+- A strip without the right key is refused. The server log says so, the strip log says what to run, and the web app shows how many were refused.
+- Turn the check off: set `"key": ""` under `websocket` in the server config and restart. Updates don't turn it back on.
+
+### Options
+
+| Option | What it does | Allowed |
 |---|---|---|
-| `--server HOST` | server address (`websocket.server_address`) | host name, IPv4 address, or IPv6 address in brackets like `[::1]` |
-| `--server-port N` | server hub port (`websocket.server_port`) | 1 to 65535 |
-| `--leds N` | number of LEDs (`strip.LED_COUNT`) | 1 to 10000 |
-| `--pin N` | GPIO pin of the strip (`strip.LED_PIN`) | 0 to 40 |
-| `--name NAME` | strip name. Written to a systemd drop-in, so it needs the service | 1 to 128 characters, no control characters |
-| `--no-schedule` | turn the sunset schedule off (`sunset_provider.disable_provider`). No effect after a schedule change in the web app or Home Assistant: turn it off there | none |
-| `--reboot` | reboot at the end if the boot settings changed in this run, or if the audio module is still loaded | none |
-| `--no-system` | do not use apt and do not change the boot settings | none |
-| `--no-service` | do not touch systemd, unit files, users or file owners. Cannot be used with `--name` | none |
-| `--version vX.Y.Z` | install this release instead of the latest | a release tag |
+| `--server HOST` | server address | host name, IPv4, or IPv6 in brackets like `[::1]` |
+| `--server-port N` | strip port of the server | 1 to 65535 |
+| `--key KEY` | strip key | 8 to 128 letters, digits, `-` or `_` |
+| `--leds N` | number of LEDs | 1 to 10000 |
+| `--pin N` | GPIO pin of the data line | 0 to 40 |
+| `--name NAME` | name shown in the app | 1 to 128 characters |
+| `--no-schedule` | turn the schedule off | |
+| `--reboot` | reboot at the end if needed | |
+| `--no-system` | don't use apt and don't touch boot settings | |
+| `--no-service` | don't touch systemd, users or file owners (not with `--name`) | |
+| `--version vX.Y.Z` | install this release | a release tag |
 
-Run `bash install.sh --help` for the same list. The options write to `config.json` and keep every other key. A wrong value stops the installer before it changes anything.
+A wrong value stops the installer before it changes anything. `bash install.sh --help` shows the same list.
 
-Questions:
+You can run the client command again at any time to change a setting. It only replaces the values you give, asks nothing and restarts the client if you gave a new key. After other changes restart it yourself: `sudo systemctl restart led-client`. After you set `--no-schedule`, a schedule that you changed in the web app still wins, so turn it off there.
 
-- The installer asks only on a first install, and only for a value you did not give: the server address, the number of LEDs and the strip name. It never asks for the port or the pin.
-- It reads the answers from the terminal (`/dev/tty`), also when you pipe the script from `curl`. If no terminal can be read, it asks nothing and uses the template values.
-- An empty answer keeps the template value. For the server address, the installer asks once more first. If you keep the template address, it warns you. Then the service is not started until you set the address in `config.json`.
-- The strip name is optional. Without a name the strip shows the host name of the Pi. The client reads `--name`, then the variable `LED_NAME`, then the host name. The installer sets `LED_NAME` in a systemd drop-in.
+### What the installer changes on a strip Pi
 
-What the installer does to the Pi (not tested on hardware, see [Wiring](wiring.md)):
+1. It installs into `/opt/led-controller/client` and enables the service `led-client`.
+2. It installs `python3-venv`, `build-essential` and `python3-dev` with apt, but only if creating the environment or pip fails without them.
+3. It turns the onboard audio off, because audio blocks GPIO 18. It sets `dtparam=audio=off` in the boot config (`/boot/firmware/config.txt`, older systems `/boot/config.txt`), keeps the original as `config.txt.led-backup` and adds `blacklist snd_bcm2835` to `/etc/modprobe.d/snd-blacklist.conf`. HDMI and USB audio still work.
+4. It starts the service and checks that it stays up for 15 seconds. Without a server address it leaves the service stopped.
 
-1. It installs the client in `/opt/led-controller/client` and enables the service `led-client`.
-2. It installs `python3-venv` with apt only if creating the venv fails. It installs `build-essential` and `python3-dev` only if pip fails.
-3. It turns the onboard audio off, because it blocks GPIO 18. It sets `dtparam=audio=off` in the boot config (`/boot/firmware/config.txt`, or `/boot/config.txt`) and saves the original once as `config.txt.led-backup` in the same folder. It adds the line `blacklist snd_bcm2835` to `/etc/modprobe.d/snd-blacklist.conf`. This follows general `rpi_ws281x` guidance.
-4. It starts the service and checks that it stays up for 15 seconds. This needs a known server address. Without one, the service stays enabled and stopped.
+If the boot settings changed or the audio module is still loaded, the service starts after a reboot (`--reboot` does it right away, if a server address is known). If a boot step fails, the installer says what to do by hand and does not reboot.
 
-A reboot is needed if the boot settings changed in this run, or if the audio module is still loaded. Then the installer does not start the service. It asks you to run `sudo reboot`, and the service starts at boot. With `--reboot` it reboots at once, but only if a server address is known (given with `--server`, or already set in `config.json`).
-
-If a boot step fails, the installer prints a warning with the manual step, does not start the service, does not reboot and exits with an error. The rest of the install stays. Fix the boot settings, then run the command again.
-
-Run it again to change a setting. The options replace the values in `config.json`. Nothing is asked. A boot setting that is in place is not changed, and the backup is not replaced. Restart a running service after a change: `sudo systemctl restart led-client`.
-
-To undo the system changes:
-
-1. Restore the boot config: `sudo cp /boot/firmware/config.txt.led-backup /boot/firmware/config.txt` (or the same file in `/boot`).
-2. Delete the line `blacklist snd_bcm2835` from `/etc/modprobe.d/snd-blacklist.conf`, or delete the file if it holds nothing else.
-3. Delete `/etc/systemd/system/led-client.service.d/10-name.conf`, then run `sudo systemctl daemon-reload`.
-4. Reboot.
-
-To remove the software as well, see [Remove the software](pi-operation.md#remove-the-software).
-
-`--no-system` and `--no-service` skip the system step. `led-update` never changes the boot settings, packages or the strip name. It also does not accept the client options.
-
-To set up by hand, see [Manual setup](../Client/readme.md#manual-setup). If the client does not start, see [Troubleshooting](../Client/readme.md#troubleshooting).
-
-If an install from before this change has the file `/etc/systemd/system/led-client.service.d/10-name.conf` with a line `ExecStart=`, remove it. That file copies the start command, so later releases cannot change it. Delete the file and run the command again with `--name`. The new drop-in sets only `LED_NAME`.
-
-## Update
+### Without changing the system
 
 ```bash
-sudo led-update
+sudo bash install.sh client --no-system
+sudo nano /opt/led-controller/client/config.json
 ```
 
-Update the server and every Pi to the same version. Versions, rollback, file locations and service changes: [Raspberry Pi and service operation](pi-operation.md).
+Then turn the audio off yourself (step 3 above), reboot and check `sudo systemctl status led-client`. The settings are explained in [Configuration](configuration.md#strip).
 
-## Security: local network only
+## Remove the software
 
-Use this project on a trusted LAN only. Never forward port 5000 or 8888 to the internet.
+There is no uninstall command. These commands remove what the installer put on the machine (I have not run them on hardware):
 
-- There is no authentication, no encryption and no rate limit. Each device on the network can control every strip.
-- By default the server does not check the `Host` header. A hostile web page that you open in a browser on your network could then use DNS rebinding to control the lights. This default is an accepted risk: a check that is on would need the names of each install.
-- To close that gap, list every name and address under which you open the GUI in `api.allowed_hosts` of the [server config](../Server/README.md#configuration), for example `["192.168.2.10", "pi.local"]`, and restart the server. A request under any other name gets `403 forbidden_host`. If the GUI then answers 403, the name in your address bar is missing from the list. This does not add a login: each device on the network can still control every strip.
-- `allowed_origins` limits which web pages may call the API from a browser (CORS). It is not access control.
-- The hub refuses WebSocket connections that send an `Origin` header, so a web page cannot register as a strip. Any other program on the network can.
+```bash
+sudo systemctl disable --now led-client led-server
+sudo rm -f /etc/systemd/system/led-client.service /etc/systemd/system/led-server.service
+sudo rm -rf /etc/systemd/system/led-client.service.d
+sudo systemctl daemon-reload
+sudo rm -f /usr/local/bin/led-update
+sudo rm -rf /opt/led-controller
+sudo userdel led
+```
+
+Copy what you want to keep first, because `/opt/led-controller` holds your settings (on the server with the MQTT password and the strip key). A machine with only one part complains about the other unit, which is fine. The user `led` only exists on a server.
+
+To undo the boot changes on a strip Pi:
+
+```bash
+sudo cp /boot/firmware/config.txt.led-backup /boot/firmware/config.txt
+sudo rm /etc/modprobe.d/snd-blacklist.conf
+sudo reboot
+```
+
+Only delete `snd-blacklist.conf` if it holds nothing else.
+
+## Security
+
+Use this on your home network only.
+
+- The web app and the API have no login. Everyone on the network can control every strip.
+- Nothing is encrypted, the strip key included. It keeps out devices that guess or misbehave, not someone who records your network traffic.
+- The server limits strips: 64 at once, 8 from one address, and 64 published to Home Assistant until you remove one.
+- A web page you open in your browser could reach the server over DNS rebinding, because the `Host` header is not checked by default. To close that, list the names you use in `api.allowed_hosts` ([Configuration](configuration.md#server)).
+- `api.allowed_origins` only says which web pages may call the API from a browser. It is not access control.
+- Browsers can't register as a strip, because the server refuses connections with an `Origin` header.
