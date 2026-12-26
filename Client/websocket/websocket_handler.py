@@ -12,6 +12,8 @@ PROTOCOL = 2
 # The server closes the connection on a longer name or a frame over 64 KiB.
 MAX_NAME_LENGTH = 128
 MAX_ERROR_LENGTH = 200
+# The server's close reason for a key that does not match.
+WRONG_KEY = "wrong or missing strip key"
 
 
 class _UnknownCommand(Exception):
@@ -19,7 +21,16 @@ class _UnknownCommand(Exception):
 
 
 class WebSocketHandlerClient:
-    def __init__(self, strip_id: str, name: str, uri: str, controller: LEDController, retry_seconds: float = 5.0):
+    def __init__(
+        self,
+        strip_id: str,
+        name: str,
+        uri: str,
+        controller: LEDController,
+        retry_seconds: float = 5.0,
+        key: str = "",
+    ):
+        self.key = key
         self.strip_id = strip_id
         self.name = name[:MAX_NAME_LENGTH]
         self.uri = uri
@@ -38,6 +49,11 @@ class WebSocketHandlerClient:
                     LOGGER.warning("Connection closed: %s %s", socket.close_code, socket.close_reason)
                 except Exception as error:
                     LOGGER.error("Connection to %s failed: %s", self.uri, error)
+                    if isinstance(error, ConnectionClosed) and error.rcvd and error.rcvd.reason == WRONG_KEY:
+                        LOGGER.error(
+                            "The server refused this strip. Run `sudo led-update --strip-command` on the server, "
+                            "then run the command it prints on this Pi."
+                        )
                 await asyncio.sleep(self.retry_seconds)
         finally:
             self.controller.on_change = None
@@ -84,13 +100,16 @@ class WebSocketHandlerClient:
     async def _serve(self, socket: ClientConnection, changed: asyncio.Event) -> None:
         # Cleared before the state is read, so a later change is still pushed.
         changed.clear()
-        await self._send(socket, {
+        hello = {
             "type": "hello",
             "protocol": PROTOCOL,
             "id": self.strip_id,
             "name": self.name,
             "state": await asyncio.to_thread(self.controller.state),
-        })
+        }
+        if self.key:
+            hello["key"] = self.key
+        await self._send(socket, hello)
         LOGGER.info("Connected to %s as %s", self.uri, self.strip_id)
         pusher = asyncio.create_task(self._push_changes(socket, changed))
         try:

@@ -227,6 +227,56 @@ def test_state_is_pushed_after_a_result(controller, monkeypatch):
     assert run_against(controller, session)["state"]["on"] is True
 
 
+@pytest.mark.parametrize("key, sent", [("s3cret", "s3cret"), ("", None)])
+def test_hello_carries_the_key_only_when_one_is_set(controller, key, sent):
+    async def scenario():
+        hellos = asyncio.get_running_loop().create_future()
+
+        async def serve_one(socket):
+            hellos.set_result(await receive(socket))
+
+        async with serve(serve_one, "127.0.0.1", 0) as server:
+            uri = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+            task = asyncio.create_task(WebSocketHandlerClient("strip-0", "desk", uri, controller, key=key).run())
+            try:
+                async with asyncio.timeout(WAIT):
+                    return await hellos
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    assert asyncio.run(scenario()).get("key") == sent
+
+
+def test_a_refused_key_says_what_to_do_and_is_not_logged(controller, caplog):
+    async def session(socket, done):
+        await receive(socket)
+        await socket.close(1008, "wrong or missing strip key")
+        await asyncio.sleep(0.2)
+        done.set_result(None)
+
+    async def scenario():
+        done = asyncio.get_running_loop().create_future()
+
+        async def serve_one(socket):
+            await session(socket, done)
+
+        async with serve(serve_one, "127.0.0.1", 0) as server:
+            uri = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+            client = WebSocketHandlerClient("strip-0", "desk", uri, controller, retry_seconds=5, key="s3cret")
+            task = asyncio.create_task(client.run())
+            try:
+                async with asyncio.timeout(WAIT):
+                    await done
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(scenario())
+    assert "led-update --strip-command" in caplog.text
+    assert "s3cret" not in caplog.text
+
+
 def test_reconnect_after_policy_violation_waits(controller):
     times = []
 

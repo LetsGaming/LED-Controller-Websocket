@@ -35,7 +35,9 @@ async def main(name=None):
     strip_id = get_strip_id(strip_config["LED_CHANNEL"], wbs_config.get("strip_id"))
     led_controller = LEDController(strip_config, sunset_config, SAVE_PATH, config.get("power"))
     uri = f"ws://{wbs_config['server_address']}:{wbs_config['server_port']}"
-    wbs_handler = WebSocketHandlerClient(strip_id, name or socket.gethostname(), uri, led_controller)
+    wbs_handler = WebSocketHandlerClient(
+        strip_id, name or socket.gethostname(), uri, led_controller, key=str(wbs_config.get("key", ""))
+    )
     try:
         await wbs_handler.run()
     finally:

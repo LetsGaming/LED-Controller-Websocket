@@ -11,7 +11,8 @@
     "websocket": {
         "server_address": "192.168.2.10",
         "server_port": "8888",
-        "strip_id": ""
+        "strip_id": "",
+        "key": ""
     },
     "sunset_provider": {
         "disable_provider": false,
