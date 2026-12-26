@@ -150,9 +150,10 @@ const brightness = async (value: number) => {
   if (!(await command('brightness', () => store.setBrightness(id, value)))) await remount()
 }
 const schedule = async (changes: Partial<Schedule>) => {
-  // The strip refuses sunset when it has no location and may not look one up.
+  // The strip refuses sunset when it has no location and may not look one up. The server passes a refusal
+  // of a strip on as strip_error.
   const describe = (failure: ApiError) =>
-    changes.on_at_sunset && failure.code === 'invalid_args' ? strings.sunsetUnavailable : messageFor(failure)
+    changes.on_at_sunset && failure.code === 'strip_error' ? strings.sunsetUnavailable : messageFor(failure)
   if (!(await command('schedule', () => store.setSchedule(id, changes), describe))) await remount(scheduleRevision)
 }
 const light = (effect: string, params: Record<string, unknown>) =>

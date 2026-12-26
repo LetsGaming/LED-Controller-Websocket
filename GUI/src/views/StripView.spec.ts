@@ -331,7 +331,7 @@ describe('StripView schedule', () => {
 
   it('says why sunset cannot be chosen, above the settings', async () => {
     const wrapper = await show({ schedule })
-    api.setSchedule.mockRejectedValue(new (await import('../api/client')).ApiError('http', 'invalid_args'))
+    api.setSchedule.mockRejectedValue(new (await import('../api/client')).ApiError('http', 'strip_error'))
     await press(wrapper, strings.scheduleNoTimes)
     await press(wrapper, strings.atSunset)
     const alert = wrapper.get('[role="alert"]')
