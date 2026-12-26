@@ -17,9 +17,6 @@
   /* Ionic needs these as bare channel triplets. */
   --led-bg-rgb: 244, 245, 246;
   --led-text-rgb: 21, 24, 27;
-  --led-fill-rgb: 21, 24, 27;
-  --led-on-fill-rgb: 255, 255, 255;
-  --led-danger-rgb: 179, 38, 30;
 
   --led-space-1: 4px;
   --led-space-2: 8px;
@@ -43,9 +40,8 @@
 
   --led-target: 48px;
   --led-power: 56px;
-  --led-swatch: 48px;
   /* The dot, plus the gap and the selection ring on both sides. */
-  --led-swatch-ring: calc(var(--led-swatch) + 4 * var(--led-stroke-strong));
+  --led-swatch-ring: calc(var(--led-target) + 4 * var(--led-stroke-strong));
   --led-tile-min: 320px;
   --led-page: 960px;
   --led-messages-max: 40vh;
@@ -76,9 +72,6 @@
 
     --led-bg-rgb: 16, 18, 20;
     --led-text-rgb: 242, 244, 245;
-    --led-fill-rgb: 232, 234, 236;
-    --led-on-fill-rgb: 21, 24, 27;
-    --led-danger-rgb: 255, 138, 128;
   }
 }
 
