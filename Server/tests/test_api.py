@@ -137,6 +137,26 @@ def test_an_unusable_strip_key_refuses_every_strip_and_is_not_logged(caplog):
     assert "12345" not in caplog.text
 
 
+def test_a_config_that_cannot_be_read_refuses_every_strip(tmp_path, monkeypatch, caplog):
+    (tmp_path / "config.json").write_text('{"websocket": {"key": "abc"}', encoding="utf-8")
+    monkeypatch.setattr(utils, "ROOT_DIR", str(tmp_path))
+    monkeypatch.setattr(utils, "_config", None)
+    monkeypatch.setattr(utils, "_unreadable", False)
+    assert len(server_app._strip_key(utils.load_config())) >= 32
+    assert "abc" not in caplog.text
+
+
+def test_a_missing_config_has_no_key(tmp_path, monkeypatch):
+    monkeypatch.setattr(utils, "ROOT_DIR", str(tmp_path))
+    monkeypatch.setattr(utils, "_config", None)
+    monkeypatch.setattr(utils, "_unreadable", False)
+    assert server_app._strip_key(utils.load_config()) == ""
+
+
+def test_a_websocket_section_that_is_not_an_object_refuses_every_strip():
+    assert len(server_app._strip_key({"websocket": "abc"})) >= 32
+
+
 def test_list_without_strips_is_200(client, hub):
     hub.ids = []
     response = client.get("/led/strips")

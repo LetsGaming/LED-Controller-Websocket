@@ -15,7 +15,7 @@ from api.led import create_led_blueprint
 from service.mqtt_bridge import BridgeDisabled, MqttBridge, MqttSettings, StripConnected
 from service.strip_service import ERROR_CODES, StripService, error_message
 from utils.logger import LOGGER
-from utils.utils import ROOT_DIR, load_config
+from utils.utils import ROOT_DIR, config_unreadable, load_config
 from websocket.strip_hub import StripHub
 
 DEFAULT_API_PORT = 5000
@@ -209,11 +209,12 @@ def _mqtt_settings(config: dict) -> MqttSettings | None:
 
 
 def _strip_key(config: dict) -> str:
-    key = _section(config, "websocket").get("key", "")
-    if isinstance(key, str):
+    section = config.get("websocket", {})
+    key = section.get("key", "") if isinstance(section, dict) else None
+    if isinstance(key, str) and not config_unreadable():
         return key
     # Accepting every strip would undo what the owner wanted. The value is not logged.
-    LOGGER.error("Invalid websocket key in config.json: it must be a string. Every strip is refused")
+    LOGGER.error("The strip key cannot be read from config.json. Every strip is refused until it is repaired")
     return secrets.token_hex()
 
 
