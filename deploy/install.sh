@@ -9,6 +9,7 @@ usage:
   sudo bash install.sh client [client options]            install the client and configure it
   sudo led-update [--version vX.Y.Z]                      update every installed part
   sudo led-update --rollback                              restore the previous version
+  sudo led-update --strip-command                         on the server: print the command for a strip
   led-update --recover                                    undo an interrupted swap (the units run this)
 
 options:
@@ -17,6 +18,7 @@ options:
 client options (applied to config.json on every run that gives them):
   --server HOST        server address
   --server-port N      server port
+  --key KEY            strip key of the server (see led-update --strip-command)
   --leds N             number of LEDs
   --pin N              GPIO pin of the strip
   --name NAME          strip name (a systemd drop-in, needs the service)
@@ -289,6 +291,68 @@ ensure_server_user() {
   useradd --system "${group[@]}" --no-create-home --shell /usr/sbin/nologin "$server_user"
 }
 
+# Creates the strip key of the server once. A key that is set, also to "", stays.
+# The units call this with --recover, because the update from a release without strip keys runs
+# that release's installer. It must never stop a start.
+ensure_server_key() {
+  local config=$root/server/config.json python=${LED_CONFIG_PYTHON:-$root/server/.venv/bin/python}
+  [[ -f $config && ! -L $config && ! -L $root/server ]] || return 0
+  "$python" -I - "$config" <<'PY' || echo "warning: no strip key could be written to $config" >&2
+import json, os, secrets, stat, sys, tempfile
+
+path = sys.argv[1]
+with open(path, encoding="utf-8-sig") as handle:
+    data = json.load(handle)
+section = data.setdefault("websocket", {})
+if "key" in section:
+    sys.exit()
+section["key"] = secrets.token_hex(16)
+info = os.stat(path)
+descriptor, temporary = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".config.json.")
+with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+    json.dump(data, handle, indent=2)
+os.chmod(temporary, stat.S_IMODE(info.st_mode))
+if hasattr(os, "chown"):
+    os.chown(temporary, info.st_uid, info.st_gid)
+os.replace(temporary, path)
+PY
+}
+
+# Prints what to run on a strip Pi: it installs a new strip, or updates one and gives it the key.
+print_strip_command() {
+  local config=$root/server/config.json python=${LED_CONFIG_PYTHON:-$root/server/.venv/bin/python}
+  local values key port address options
+  values=$("$python" -I - "$config" 2>/dev/null <<'PY'
+import json, sys
+
+with open(sys.argv[1], encoding="utf-8-sig") as handle:
+    websocket = json.load(handle).get("websocket", {})
+print(websocket.get("port", 8888))
+print(websocket.get("key", ""))
+PY
+  ) || return 1
+  [[ -n $values ]] || return 1
+  port=${values%%$'\n'*}
+  key=
+  [[ $values != *$'\n'* ]] || key=${values#*$'\n'}
+  port=${port%$'\r'}
+  key=${key%$'\r'}
+  address=$(hostname -I 2>/dev/null | awk '{print $1}') || address=
+  [[ -n $address ]] || address=SERVER-ADDRESS
+  options="--server $address"
+  [[ $port == 8888 ]] || options+=" --server-port $port"
+  if [[ -n $key ]]; then
+    options+=" --key $(printf '%q' "$key")"
+  else
+    log "the strip key is off (websocket.key is empty): every device on the network can register a strip"
+  fi
+  log ""
+  log "Run this on the Pi of a strip. It installs a new strip, or updates an existing one and keeps its settings:"
+  log ""
+  log "  curl -fsSL $repo_url/latest/download/install.sh | sudo bash -s -- client $options"
+  log ""
+}
+
 prepare_server_logs() {
   local logs=$root/server/logs
   [[ ! -L $logs ]] || die "$logs is a symlink"
@@ -465,6 +529,12 @@ check_value() {
         return 1
       }
       ;;
+    key)
+      [[ $value =~ ^[A-Za-z0-9_-]{8,128}$ ]] || {
+        echo "the strip key must be 8 to 128 letters, digits, - or _"
+        return 1
+      }
+      ;;
     port | leds | pin)
       local min=1 max=65535
       [[ $kind != leds ]] || max=10000
@@ -497,7 +567,7 @@ has_config_options() {
 option_value() {
   local kind=$1 option=$2 message
   [[ $# -ge 3 ]] || die "$option needs a value"
-  [[ $3 != --@(server|server-port|leds|pin|name|no-schedule|reboot|no-system|no-service|version) ]] ||
+  [[ $3 != --@(server|server-port|key|leds|pin|name|no-schedule|reboot|no-system|no-service|version) ]] ||
     die "$option needs a value"
   message=$(check_value "$kind" "$3") || die "$option: $message"
   opt[$kind]=$3
@@ -559,6 +629,7 @@ build_config_edits() {
   config_edits=()
   [[ ! -v opt[server] ]] || config_edits+=("websocket.server_address:s:${opt[server]}")
   [[ ! -v opt[port] ]] || config_edits+=("websocket.server_port:k:${opt[port]}")
+  [[ ! -v opt[key] ]] || config_edits+=("websocket.key:s:${opt[key]}")
   [[ ! -v opt[leds] ]] || config_edits+=("strip.LED_COUNT:n:${opt[leds]}")
   [[ ! -v opt[pin] ]] || config_edits+=("strip.LED_PIN:n:${opt[pin]}")
   [[ ! -v opt[no_schedule] ]] || config_edits+=("sunset_provider.disable_provider:b:true")
@@ -639,6 +710,8 @@ apply_client_config() {
   ((${#config_edits[@]})) || return 0
   [[ ! -L $config ]] || die "$config is a symlink"
   edit_config_file "$config" || die "cannot edit $config"
+  # The client runs as root, so nobody else needs to read the key.
+  [[ ! -v opt[key] ]] || chmod 600 "$config"
   log "client: updated $config"
 }
 
@@ -670,6 +743,7 @@ write_config() {
 configure_part() {
   local part=$1
   write_config "$part"
+  if [[ $part == server ]]; then ensure_server_key; fi
   if [[ $part == client && $command == client ]]; then apply_client_config; fi
   ((use_service)) || return 0
   if [[ $part == server ]]; then
@@ -680,8 +754,13 @@ configure_part() {
   if [[ $part == client && $command == client && -v opt[name] ]]; then write_client_name; fi
   if [[ $part == client && $command == client ]] && has_config_options &&
     [[ $(service_state client) != inactive ]]; then
-    log "client: the running service still has the old settings. restart: sudo systemctl restart $(unit_name client)"
-    restart_hinted=1
+    if [[ -v opt[key] ]]; then
+      "$systemctl" restart "$(unit_name client)" || die "cannot restart $(unit_name client)"
+      log "client: restarted with the new settings"
+    else
+      log "client: the running service still has the old settings. restart: sudo systemctl restart $(unit_name client)"
+      restart_hinted=1
+    fi
   fi
   if [[ $command == "$part" ]]; then "$systemctl" enable "$(unit_name "$part")"; fi
 }
@@ -1114,9 +1193,11 @@ main() {
         ;;
       --rollback) action=rollback ;;
       --recover) action=recover ;;
+      --strip-command) action=strip-command ;;
       --no-service) use_service=0 ;;
       --server) option_value server "$@"; shift ;;
       --server-port) option_value port "$@"; shift ;;
+      --key) option_value key "$@"; shift ;;
       --leds) option_value leds "$@"; shift ;;
       --pin) option_value pin "$@"; shift ;;
       --name) option_value name "$@"; shift ;;
@@ -1151,13 +1232,22 @@ main() {
   check_path LED_BIN_DIR "$bin_dir"
   [[ $health_seconds =~ ^[0-9]+$ ]] || die "LED_HEALTH_SECONDS must be a number"
 
-  if [[ $action == recover ]]; then protect_config_on_start; fi
+  if [[ $action == recover ]]; then
+    protect_config_on_start
+    ensure_server_key || true
+  fi
   # The units run this on every start, so the normal case must not need the lock.
   if [[ $action == recover ]] && ! needs_recovery client && ! needs_recovery server; then
     return 0
   fi
   [[ $EUID -eq 0 || -n ${LED_ROOT:-} ]] || die "run this with sudo"
   if [[ $command == client && $action == update ]]; then prepare_client_options; fi
+  if [[ $action == strip-command ]]; then
+    [[ -f $root/server/VERSION ]] || die "no server is installed in $root"
+    ensure_server_key
+    print_strip_command || die "cannot read $root/server/config.json"
+    return 0
+  fi
 
   trap cleanup EXIT
   trap 'exit 1' HUP INT TERM
@@ -1236,6 +1326,11 @@ main() {
   created_dirs=()
   created_root=
   if [[ $command == client ]] && ((use_service)); then finish_client; fi
+  if [[ $command == server ]]; then
+    print_strip_command || log "server: show the command for your strips with: sudo led-update --strip-command"
+  elif [[ " ${changed[*]} " == *" server "* ]]; then
+    log "server: strips need the key of this server. Show the command for them: sudo led-update --strip-command"
+  fi
 }
 
 main "$@"

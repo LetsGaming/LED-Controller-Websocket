@@ -1143,4 +1143,50 @@ assert_version "$client" v2.0.0
 [[ $(cat "$LED_BOOT_CONFIG") == "dtparam=audio=on" ]] || fail "led-update changed the boot config"
 [[ ! -s $FAKE_STATE/apt && ! -e $FAKE_STATE/reboot ]] || fail "led-update used apt or rebooted"
 
+echo "strip key: a new server gets one once and prints the command for a strip"
+if command -v python3 >/dev/null 2>&1 && python3 -c 'import json' >/dev/null 2>&1; then
+  export LED_CONFIG_PYTHON=python3
+else
+  export LED_CONFIG_PYTHON=python
+fi
+server_key() {
+  "$LED_CONFIG_PYTHON" -c 'import json, sys
+print(json.load(open(sys.argv[1]))["websocket"].get("key", "none"))' "$server/config.json"
+}
+fresh
+installer server || fail "install"
+key=$(server_key)
+[[ $key =~ ^[0-9a-f]{32}$ ]] || fail "a new server has no strip key: $key"
+grep -q -- "bash -s -- client --server .* --key $key" "$work/log" || fail "the command for a strip is not printed"
+installer server || fail "second install"
+[[ $(server_key) == "$key" ]] || fail "the key changed"
+update --strip-command || fail "--strip-command"
+grep -q -- "--key $key" "$work/log" || fail "--strip-command does not print the key"
+
+echo "strip key: an update adds a missing key when the unit starts, and keeps an empty one"
+"$LED_CONFIG_PYTHON" -c 'import json, sys
+json.dump({"websocket": {"port": 9001}, "mine": 1}, open(sys.argv[1], "w"))' "$server/config.json"
+chmod 640 "$server/config.json"
+update --recover || fail "recover"
+[[ $(server_key) =~ ^[0-9a-f]{32}$ ]] || fail "--recover added no key"
+[[ $(stat -c %a "$server/config.json") == 640 ]] || fail "the key changed the mode of the config"
+grep -q '"mine": 1' "$server/config.json" || fail "adding the key lost a setting"
+update --strip-command || fail "--strip-command"
+grep -q -- "--server-port 9001" "$work/log" || fail "the strip port is missing in the command"
+"$LED_CONFIG_PYTHON" -c 'import json, sys
+json.dump({"websocket": {"key": ""}}, open(sys.argv[1], "w"))' "$server/config.json"
+update --recover || fail "recover"
+update || fail "update"
+[[ -z $(server_key | tr -d '\r') ]] || fail "an empty key was replaced"
+update --strip-command || fail "--strip-command"
+grep -q "strip key is off" "$work/log" || fail "no note about the switched off key"
+! grep -q -- "--key" "$work/log" || fail "a key option without a key"
+
+echo "strip key: --key lands in the client config, which only root reads"
+fresh
+installer client --server 10.6.6.6 --key abcDEF12_-x --no-system || fail "install with a key"
+grep -q '"key": "abcDEF12_-x"' "$client/config.json" || fail "the key is not in the client config"
+[[ $(stat -c %a "$client/config.json") == 600 ]] || fail "the client config with a key is readable"
+if installer client --key 'no spaces here' --no-system; then fail "a bad key was accepted"; fi
+
 echo "PASS"
