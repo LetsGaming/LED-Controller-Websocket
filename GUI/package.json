@@ -8,7 +8,8 @@
     "test:unit": "vitest run",
     "lint": "eslint . && node scripts/design-lint.mjs",
     "dev": "vite",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "check:a11y": "node scripts/a11y-check.mjs"
   },
   "dependencies": {
     "@ionic/vue": "^8.7.11",
@@ -25,6 +26,7 @@
     "eslint": "^9.39.1",
     "eslint-plugin-vue": "^10.6.2",
     "jsdom": "^27.2.0",
+    "playwright": "^1.66.1",
     "terser": "^5.44.1",
     "typescript": "^5.9.3",
     "vite": "^7.2.6",

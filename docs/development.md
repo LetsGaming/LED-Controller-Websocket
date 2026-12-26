@@ -110,6 +110,10 @@ pytest tests/e2e
 cd GUI && npm run lint && npm run test:unit && npm run build
 ```
 
+`npm run check:a11y` measures the built web app in a real browser: contrast, target sizes, overflow, headings, focus and layout, on every screen, at four sizes and in both themes. It needs `npm run build` first and a browser: `npx playwright install chromium`, or set `A11Y_CHANNEL=msedge` to use an installed Edge.
+
+To work on the web app without a strip, run `python tests/sim/strips.py` from the repository root. It starts the server on port 5000 with three simulated strips.
+
 The client tests use a fake LED driver from `tests/fakes`, so they need no hardware. Three server tests need the `mosquitto` broker and are skipped without it. `deploy/test-install.sh` and `deploy/test-build.sh` need Linux.
 
 For a static build, run `npm run build` and serve `GUI/dist` with any web server. The build contains the values of `config.json`, so build again after a change. Add the address of that web server to `allowed_origins`.
