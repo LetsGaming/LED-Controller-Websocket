@@ -36,6 +36,21 @@ def test_commands_over_http_and_state_survives_a_client_restart(stack):
     assert after == before
 
 
+@pytest.mark.parametrize("stack", [{"server": "s3cret-s3cret", "client": "s3cret-s3cret"}], indirect=True)
+def test_a_strip_with_the_key_of_the_server_connects(stack):
+    [strip] = stack.request("GET", "/led/strips")["data"]
+    assert strip["name"] == "e2e"
+
+
+@pytest.mark.parametrize("stack", [{"server": "s3cret-s3cret", "client": "another-key"}], indirect=True)
+def test_a_strip_with_another_key_is_refused(stack):
+    deadline = time.monotonic() + 20
+    while stack.request("GET", "/led/strips")["refused"] != 1:
+        assert time.monotonic() < deadline, "the strip was not refused"
+        time.sleep(0.2)
+    assert stack.request("GET", "/led/strips")["data"] == []
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows ends the process without a signal")
 def test_sigterm_saves_the_counted_energy(stack):
     [strip] = stack.request("GET", "/led/strips")["data"]

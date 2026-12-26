@@ -28,13 +28,14 @@ LOG_TAIL = 3000
 class Stack:
     """The hub and the HTTP API run in the test process; the client is the real process."""
 
-    def __init__(self, tmp_path):
+    def __init__(self, tmp_path, keys=None):
+        self.keys = keys or {"server": "", "client": ""}
         self.client_dir = tmp_path / "Client"
         ignore = shutil.ignore_patterns("config.json", "saved_animation.json", "logs", "__pycache__")
         shutil.copytree(ROOT / "Client", self.client_dir, ignore=ignore)
         self.server_log = tmp_path / "server.log"
         self.client_log = tmp_path / "client.log"
-        self.hub = StripHub()
+        self.hub = StripHub(key=self.keys["server"])
         self.client = None
         self._api = None
         self._log_handler = None
@@ -47,7 +48,7 @@ class Stack:
         threading.Thread(target=self._api.serve_forever, daemon=True).start()
 
         config = json.loads((self.client_dir / "config_structure.json").read_text())
-        config["websocket"] |= {"server_address": "127.0.0.1", "server_port": str(port)}
+        config["websocket"] |= {"server_address": "127.0.0.1", "server_port": str(port), "key": self.keys["client"]}
         config["sunset_provider"] = {"disable_provider": True}
         # One watt-hour per second, so that a test sees the counted energy grow.
         config["power"] = {"idle_watts": 3600, "white_watts": 7200}
@@ -100,7 +101,8 @@ class Stack:
                 [sys.executable, "main.py", "--name", STRIP_NAME],
                 cwd=self.client_dir, env=env, stdout=log, stderr=subprocess.STDOUT,
             )
-        self._wait(self.hub.strips, "strip was not listed")
+        if self.keys["server"] in ("", self.keys["client"]):
+            self._wait(self.hub.strips, "strip was not listed")
 
     def _kill_client(self):
         if self.client is not None:
@@ -118,8 +120,8 @@ class Stack:
 
 
 @pytest.fixture
-def stack(tmp_path):
-    stack = Stack(tmp_path)
+def stack(tmp_path, request):
+    stack = Stack(tmp_path, getattr(request, "param", None))
     try:
         stack.start()
         yield stack
