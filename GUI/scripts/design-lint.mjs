@@ -85,17 +85,19 @@ export function lint(src) {
     .map((path) => [relative(src, path).replaceAll('\\', '/'), path])
     .filter(([file]) => /\.(vue|css|ts)$/.test(file) && !/\.spec\.ts$/.test(file) && !file.startsWith('mock/'))
 
+  const texts = new Map(all.map(([file, path]) => [file, readFileSync(path, 'utf8')]))
+  // A token that a component sets for itself at run time, such as the slider fill.
+  const setAtRunTime = new Set([...texts.values()].flatMap((text) => [...text.matchAll(/'(--led-[\w-]+)'/g)].map((match) => match[1])))
   const tokenText = readFileSync(join(src, TOKEN_FILE), 'utf8')
   const defined = new Set([...tokenText.matchAll(/(--led-[\w-]+)\s*:/g)].map((match) => match[1]))
   const used = new Set([...tokenText.matchAll(/var\((--led-[\w-]+)/g)].map((match) => match[1]))
 
-  for (const [file, path] of all) {
-    const text = readFileSync(path, 'utf8')
+  for (const [file, text] of texts) {
     for (const match of text.matchAll(/var\((--led-[\w-]+)/g)) {
       used.add(match[1])
-      // A token that a component sets for itself at run time, such as the slider fill.
-      const own = text.includes(`'${match[1]}'`) || all.some(([, other]) => readFileSync(other, 'utf8').includes(`'${match[1]}'`))
-      if (!defined.has(match[1]) && !own) report(file, 0, 'unknown-token', 'this token is not defined', match[1])
+      if (!defined.has(match[1]) && !setAtRunTime.has(match[1])) {
+        report(file, 0, 'unknown-token', 'this token is not defined', match[1])
+      }
     }
     if (file !== TOKEN_FILE && /\.(vue|css)$/.test(file)) {
       for (const [line, css] of cssLines(file, text)) {

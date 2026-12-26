@@ -11,7 +11,7 @@
         :disabled="disabled"
         @click="emit('change', { enabled: !schedule.enabled })"
       >
-        <span class="led-switch-thumb" />
+        <span class="led-switch-track"><span class="led-switch-thumb" /></span>
       </button>
     </div>
 
