@@ -23,7 +23,7 @@ def create_led_blueprint(service: StripService, bridge: MqttBridge | None = None
 
     @led.get("/strips")
     def strips():
-        return {"data": service.list()}
+        return {"data": service.list(), "refused": service.refused()}
 
     @led.get("/strips/<strip_id>")
     def strip(strip_id: str):

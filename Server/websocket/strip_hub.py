@@ -1,8 +1,10 @@
 import asyncio
 import concurrent.futures
 import copy
+import hmac
 import json
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from http import HTTPStatus
@@ -23,6 +25,9 @@ MAX_NAME_LENGTH = 64
 MAX_STRIPS = 64
 # One Pi drives two strips. The limit keeps one device from taking every place.
 MAX_STRIPS_PER_HOST = 8
+WRONG_KEY = "wrong or missing strip key"
+# A refused strip tries again every few seconds, so one that stopped trying drops out of the count soon.
+REFUSAL_SECONDS = 60
 MAX_PARAMS = 16
 MAX_PARAM_VALUE = 1_000_000
 MAX_READING = 10**12
@@ -182,8 +187,12 @@ class _Connection:
 class StripHub:
     """Owns the strip connections on a private event loop. All public methods are thread-safe."""
 
-    def __init__(self, hello_timeout: float = 10.0):
+    def __init__(self, hello_timeout: float = 10.0, key: str = ""):
+        """With a key, only strips that send it are accepted."""
         self._hello_timeout = hello_timeout
+        self._key = key.encode("utf-8", "surrogatepass")
+        # The time of the last refusal for each address. Protected by the lock.
+        self._refused: dict[str | None, float] = {}
         self._lifecycle = threading.Lock()
         # Only the loop thread writes the connections. The lock protects readers on other threads.
         self._lock = threading.Lock()
@@ -223,6 +232,18 @@ class StripHub:
         with self._lock:
             strips = [connection.strip() for connection in self._connections.values()]
         return sorted(strips, key=lambda strip: (strip["name"], strip["id"]))
+
+    def refused(self) -> int:
+        """The number of addresses that were refused for their key a short time ago."""
+        with self._lock:
+            oldest = time.monotonic() - REFUSAL_SECONDS
+            self._refused = {host: at for host, at in self._refused.items() if at > oldest}
+            return len(self._refused)
+
+    def _accepts(self, key: object) -> bool:
+        if not self._key:
+            return True
+        return isinstance(key, str) and hmac.compare_digest(key.encode("utf-8", "surrogatepass"), self._key)
 
     def get(self, strip_id: str) -> dict | None:
         with self._lock:
@@ -317,6 +338,11 @@ class StripHub:
             hello = {}
         if hello.get("protocol") != PROTOCOL:
             raise _BadMessage(f"protocol {PROTOCOL} required")
+        if not self._accepts(hello.get("key")):
+            with self._lock:
+                if len(self._refused) < MAX_STRIPS:
+                    self._refused[_host(socket)] = time.monotonic()
+            raise _BadMessage(WRONG_KEY)
         strip_id, name = hello.get("id"), hello.get("name")
         identity_fits = all(
             isinstance(value, str) and len(value) <= MAX_IDENTITY_LENGTH for value in (strip_id, name)

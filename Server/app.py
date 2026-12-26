@@ -1,6 +1,7 @@
 import mimetypes
 import os
 import re
+import secrets
 import sys
 from functools import partial
 from pathlib import Path
@@ -207,6 +208,15 @@ def _mqtt_settings(config: dict) -> MqttSettings | None:
     )
 
 
+def _strip_key(config: dict) -> str:
+    key = _section(config, "websocket").get("key", "")
+    if isinstance(key, str):
+        return key
+    # Accepting every strip would undo what the owner wanted. The value is not logged.
+    LOGGER.error("Invalid websocket key in config.json: it must be a string. Every strip is refused")
+    return secrets.token_hex()
+
+
 def _version() -> str:
     try:
         return Path(ROOT_DIR, "VERSION").read_text(encoding="utf-8").strip() or "dev"
@@ -230,7 +240,10 @@ def _start_bridge(config: dict, hub: StripHub, service: StripService) -> MqttBri
 def main() -> None:
     config = load_config()
     api = _section(config, "api")
-    hub = StripHub()
+    key = _strip_key(config)
+    if not key:
+        LOGGER.warning("No strip key is set: every device on the network can register a strip")
+    hub = StripHub(key=key)
     try:
         hub.start(_port(_section(config, "websocket"), DEFAULT_WEBSOCKET_PORT))
     except OSError:

@@ -181,6 +181,56 @@ def test_one_address_cannot_take_all_places(hub, join, monkeypatch):
     assert [strip["id"] for strip in hub.strips()] == ["a"]
 
 
+@pytest.fixture
+def keyed():
+    hub = StripHub(key="s3cret")
+    hub.port = hub.start(0, "127.0.0.1")
+    yield hub
+    hub.stop()
+
+
+@pytest.mark.parametrize("changes", [{}, {"key": ""}, {"key": "wrong"}, {"key": 5}, {"key": None}])
+def test_a_strip_without_the_right_key_is_refused_and_counted(keyed, changes):
+    strip = FakeStrip(keyed.port)
+    strip.say(hello("a", **changes))
+    assert strip.close_code() == (1008, "wrong or missing strip key")
+    assert keyed.get("a") is None
+    assert keyed.refused() == 1
+
+
+def test_a_strip_with_the_key_connects_and_cannot_be_replaced_without_it(keyed):
+    strip = FakeStrip(keyed.port)
+    strip.say(hello("a", "desk", key="s3cret"))
+    wait_until(lambda: keyed.get("a") is not None)
+    other = FakeStrip(keyed.port)
+    other.say(hello("a", "intruder"))
+    assert other.close_code() == (1008, "wrong or missing strip key")
+    assert keyed.get("a")["name"] == "desk"
+    strip.socket.close()
+
+
+def test_the_key_is_not_logged(keyed, caplog):
+    strip = FakeStrip(keyed.port)
+    strip.say(hello("a", key="not-the-s3cret"))
+    strip.close_code()
+    assert "s3cret" not in caplog.text
+    assert "strip key" in caplog.text
+
+
+def test_a_refusal_is_forgotten_after_a_minute(keyed, monkeypatch):
+    strip = FakeStrip(keyed.port)
+    strip.say(hello("a"))
+    strip.close_code()
+    later = time.monotonic() + 61
+    monkeypatch.setattr(time, "monotonic", lambda: later)
+    assert keyed.refused() == 0
+
+
+def test_without_a_configured_key_every_strip_connects(hub, join):
+    join("a")
+    assert hub.refused() == 0
+
+
 def test_parallel_sends_get_their_own_reply(hub, join, pool):
     client = join()
     sends = {value: pool.submit(hub.send, "a", "set_brightness", {"brightness": value}) for value in (10, 20)}

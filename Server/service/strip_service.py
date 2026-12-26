@@ -55,6 +55,9 @@ class StripService:
     def list(self) -> Dicts:
         return self._hub.strips()
 
+    def refused(self) -> int:
+        return self._hub.refused()
+
     def get(self, strip_id: str) -> dict:
         strip = self._hub.get(strip_id)
         if strip is None:

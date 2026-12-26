@@ -21,6 +21,10 @@ class FakeHub:
         self.ids = ["a", "b"]
         self.sent = []
         self.failure = None
+        self.refusals = 0
+
+    def refused(self):
+        return self.refusals
 
     def strips(self):
         return [self._strip(strip_id) for strip_id in self.ids]
@@ -112,13 +116,31 @@ def assert_all_ok(response):
 
 def test_list_strips(client):
     response = client.get("/led/strips")
-    assert (response.status_code, response.json) == (200, {"data": [strip("a"), strip("b")]})
+    assert (response.status_code, response.json) == (200, {"data": [strip("a"), strip("b")], "refused": 0})
+
+
+def test_list_reports_refused_strips(client, hub):
+    hub.refusals = 2
+    assert client.get("/led/strips").json["refused"] == 2
+
+
+@pytest.mark.parametrize("section, expected", [
+    ({}, ""), ({"key": ""}, ""), ({"key": "abc"}, "abc"),
+])
+def test_strip_key_is_read_from_the_config(section, expected):
+    assert server_app._strip_key({"websocket": section}) == expected
+
+
+def test_an_unusable_strip_key_refuses_every_strip_and_is_not_logged(caplog):
+    key = server_app._strip_key({"websocket": {"key": 12345}})
+    assert len(key) >= 32
+    assert "12345" not in caplog.text
 
 
 def test_list_without_strips_is_200(client, hub):
     hub.ids = []
     response = client.get("/led/strips")
-    assert (response.status_code, response.json) == (200, {"data": []})
+    assert (response.status_code, response.json) == (200, {"data": [], "refused": 0})
 
 
 def test_get_strip(client):
@@ -416,7 +438,7 @@ def test_web_files_are_served(web_client, path, content):
 
 
 def test_web_leaves_the_api_unchanged(web_client, hub):
-    assert web_client.get("/led/strips").json == {"data": [strip("a"), strip("b")]}
+    assert web_client.get("/led/strips").json == {"data": [strip("a"), strip("b")], "refused": 0}
     assert_error(web_client.get("/led/all/white"), 405, "method_not_allowed")
     assert_error(web_client.get("/led/nope"), 404, "not_found")
     with web_client.get("/favicon.ico") as response:
