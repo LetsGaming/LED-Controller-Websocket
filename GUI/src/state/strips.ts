@@ -6,20 +6,19 @@ import type { Schedule, Strip } from '../types'
 export type Freshness = 'never' | 'fresh' | 'stale' | 'failed'
 
 const FRESH_MS = 30_000
-const POLL_MS = 30_000
+// Shorter than FRESH_MS, so that the next answer arrives before a value counts as old.
+const POLL_MS = 25_000
 
 interface Reading {
   seq: number
   at: number | null
   failed: boolean
-  pending: number
 }
 
 const strips = ref<Strip[]>([])
 const serverDown = ref(false)
 const loaded = ref(false)
 const readings = reactive(new Map<string, Reading>())
-const pendingLists = ref(0)
 // Date.now() is not reactive: this makes freshness() re-run when a value expires.
 const clock = ref(0)
 
@@ -28,7 +27,7 @@ let listSeq = 0
 let answeredSeq = 0
 
 function reading(id: string): Reading {
-  if (!readings.has(id)) readings.set(id, { seq: 0, at: null, failed: false, pending: 0 })
+  if (!readings.has(id)) readings.set(id, { seq: 0, at: null, failed: false })
   return readings.get(id)!
 }
 
@@ -86,7 +85,6 @@ function applyList(list: Strip[], seq: number): void {
 
 async function refresh(): Promise<void> {
   const seq = ++lastSeq
-  pendingLists.value++
   try {
     const list = await api.listStrips()
     answered(seq)
@@ -100,22 +98,17 @@ async function refresh(): Promise<void> {
     listSeq = seq
     if (seq > answeredSeq) serverDown.value = true
     for (const { id } of strips.value) markFailed(id, seq)
-  } finally {
-    pendingLists.value--
   }
 }
 
 async function refreshOne(id: string): Promise<void> {
   const seq = ++lastSeq
-  reading(id).pending++
   try {
     const strip = await api.getStrip(id)
     answered(seq)
     apply(strip, seq)
   } catch {
     markFailed(id, seq)
-  } finally {
-    reading(id).pending--
   }
 }
 
@@ -137,10 +130,10 @@ async function command(id: string, send: () => Promise<Strip>): Promise<ApiError
 function freshness(id: string): Freshness {
   void clock.value
   const entry = readings.get(id)
-  if (entry?.failed) return 'failed'
+  // Without the server nothing says that the strip is the problem: its value is only old.
+  if (entry?.failed && !serverDown.value) return 'failed'
   if (!entry || entry.at === null) return 'never'
-  if (entry.pending || pendingLists.value || Date.now() - entry.at > FRESH_MS) return 'stale'
-  return 'fresh'
+  return entry.failed || Date.now() - entry.at > FRESH_MS ? 'stale' : 'fresh'
 }
 
 const updatedAt = (id: string): number | null => readings.get(id)?.at ?? null

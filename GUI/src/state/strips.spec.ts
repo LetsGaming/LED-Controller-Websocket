@@ -90,7 +90,7 @@ describe('useStrips', () => {
     await store.refresh()
     expect(store.serverDown.value).toBe(true)
     expect(store.strips.value).toEqual([strip('a')])
-    expect(store.freshness('a')).toBe('failed')
+    expect(store.freshness('a')).toBe('stale')
 
     await load(strip('a'))
     expect(store.serverDown.value).toBe(false)
@@ -150,23 +150,32 @@ describe('useStrips', () => {
     expect(state.value).toBe('stale')
   })
 
-  it('is stale while a refresh is pending', async () => {
+  it('keeps a young value fresh while a read is pending', async () => {
     await load(strip('a'))
-    const one = deferred<Strip>()
-    vi.mocked(api.getStrip).mockReturnValueOnce(one.promise)
-    const first = store.refreshOne('a')
-    expect(store.freshness('a')).toBe('stale')
-    one.resolve(strip('a'))
-    await first
+    vi.mocked(api.getStrip).mockReturnValueOnce(deferred<Strip>().promise)
+    void store.refreshOne('a')
+    vi.mocked(api.listStrips).mockReturnValueOnce(deferred<Strip[]>().promise)
+    void store.refresh()
     expect(store.freshness('a')).toBe('fresh')
+    await vi.advanceTimersByTimeAsync(31_000)
+    expect(store.freshness('a')).toBe('stale')
+  })
 
-    const list = deferred<Strip[]>()
-    vi.mocked(api.listStrips).mockReturnValueOnce(list.promise)
-    const second = store.refresh()
+  it('polls often enough that a value does not turn stale between two answers', async () => {
+    await load(strip('a'))
+    vi.mocked(api.listStrips).mockClear()
+    const stop = store.startPolling()
+    await vi.advanceTimersByTimeAsync(29_000)
+    expect(api.listStrips).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it('does not call a strip silent while the server cannot be reached', async () => {
+    await load(strip('a'))
+    vi.mocked(api.listStrips).mockRejectedValueOnce(new ApiError('unreachable'))
+    await store.refresh()
+    expect(store.serverDown.value).toBe(true)
     expect(store.freshness('a')).toBe('stale')
-    list.resolve([strip('a')])
-    await second
-    expect(store.freshness('a')).toBe('fresh')
   })
 
   it.each([

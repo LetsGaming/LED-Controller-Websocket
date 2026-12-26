@@ -94,7 +94,7 @@ Power, brightness, color and effect come from the strip.
 | State | When | Shows |
 |---|---|---|
 | Fresh | read in the last 30 s | values |
-| Stale | older, or refresh pending | last values, color bar muted, "Updated 2 min ago" |
+| Stale | older than 30 s, or the server cannot be reached | last values, color bar muted, "Updated 2 min ago" |
 | Failed | last read failed | last values, color bar muted, "Not responding", Retry. Announced once to assistive technology. |
 | Empty | server answers, no strips | how to connect a strip |
 | Never read | no value yet | "Reading", no value, controls disabled |
@@ -102,7 +102,7 @@ Power, brightness, color and effect come from the strip.
 
 The effect list loads once. While it loads the Effects panel reads "Reading". If it fails, the panel shows a message with Retry. A strip that runs an effect reads "On" until the list is loaded.
 
-Re-read on open, on window focus and every 30 s while visible. The answer to a command carries the new state, so no extra read follows.
+Re-read on open, on window focus and every 25 s while visible, so that a value is renewed before it counts as old. A read that is running does not mark a young value as stale. The answer to a command carries the new state, so no extra read follows.
 
 ## Copy
 
