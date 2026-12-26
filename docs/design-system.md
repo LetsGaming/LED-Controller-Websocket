@@ -57,9 +57,9 @@ Each has one form.
 | Parameter | named slider with value | only those of the selected effect. A number that means little is worded (the sunset offset) |
 | Effect colors | one swatch set, or a start and an end set | |
 | Color list | 2 to 8 native color inputs with remove, plus Add color | only for effects that take a list |
-| Schedule | heading, a one-line summary that opens the settings in place | closed at first. The summary starts with "Turns" so it can't be read as the strip's state. A failure shows under the summary |
+| Schedule | heading, a one-line summary that opens the settings in place | closed at first. A summary with times starts with "Turns" so it can't be read as the strip's state, otherwise it reads "Not in use" or "No times set". A failure shows under the summary |
 | Switch | pill with a thumb, `role="switch"`, visible label | for one setting. Touch target `--led-target` high |
-| Choice row | equal buttons, one filled, `aria-pressed` | Turn on and turn off: Never, Time, Sunset |
+| Choice row | equal buttons, one filled, `aria-pressed` | Turn on: Never, Time, Sunset. Turn off: Never, Time |
 | Section heading | small, muted, strong (`.led-heading`) | the only heading form inside a screen |
 | All power | All on and All off, outlined | only on All strips. Afterwards it says how many strips it reached |
 | Message | inline under the control, problem and next step | no success toasts. A color or effect failure sticks to the bottom (at most `--led-messages-max`) with its own scroll |

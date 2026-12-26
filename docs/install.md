@@ -5,7 +5,7 @@ The installer downloads the latest [release](https://github.com/LetsGaming/LED-C
 ## What you need
 
 - Linux with systemd on the server and on every Pi
-- Python 3.11 or newer, with `curl` (on a Pi that means Raspberry Pi OS Bookworm or newer, because Bullseye only has Python 3.9)
+- Python 3.11 or newer with `python3-venv`, and `curl` (on a Pi that means Raspberry Pi OS Bookworm or newer, because Bullseye only has Python 3.9). On Debian and Raspberry Pi OS: `sudo apt install python3-venv`. A strip install adds it by itself, a server install stops without it
 - Root access (`sudo`)
 - Internet during install and updates, for GitHub and the Python packages
 - For each strip a Raspberry Pi Zero W, Zero 2 W, 3 or 4. The Pi 5 does not work with the LED driver this project uses.
@@ -41,7 +41,7 @@ The server address the command holds is the IP of the server at that moment. If 
 A strip is only accepted if it sends the key of your server. That way not every device on the network can pose as a strip and fill up Home Assistant.
 
 - Show the command with the key: `sudo led-update --strip-command` (on the server)
-- Give an existing strip the key: run that command on its Pi. It updates the strip and keeps all other settings.
+- Give an existing strip the key: run that command on its Pi. It updates the strip, stores the key and sets the server address (and port, if not 8888) from the command. All other settings stay.
 - A strip without the right key is refused. The server log says so, the strip log says what to run, and the web app shows how many were refused.
 - Turn the check off: set `"key": ""` under `websocket` in the server config and restart. Updates don't turn it back on.
 
@@ -63,7 +63,7 @@ A strip is only accepted if it sends the key of your server. That way not every 
 
 A wrong value stops the installer before it changes anything. `bash install.sh --help` shows the same list.
 
-You can run the client command again at any time to change a setting. It only replaces the values you give, asks nothing and restarts the client if you gave a new key. After other changes restart it yourself: `sudo systemctl restart led-client`. After you set `--no-schedule`, a schedule that you changed in the web app still wins, so turn it off there.
+You can run the client command again at any time to change a setting. It only replaces the values you give and asks nothing. It restarts a running client if you give `--key` or if it installs another version. Otherwise restart it yourself: `sudo systemctl restart led-client`. After you set `--no-schedule`, a schedule that you changed in the web app still wins, so turn it off there.
 
 ### What the installer changes on a strip Pi
 
@@ -76,7 +76,11 @@ If the boot settings changed or the audio module is still loaded, the service st
 
 ### Without changing the system
 
+With `--no-system` install the packages yourself first:
+
 ```bash
+sudo apt install python3-venv build-essential python3-dev
+curl -fLO https://github.com/LetsGaming/LED-Controller-Websocket/releases/latest/download/install.sh
 sudo bash install.sh client --no-system
 sudo nano /opt/led-controller/client/config.json
 ```

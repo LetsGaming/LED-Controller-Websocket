@@ -34,6 +34,7 @@ This updates every part installed on the machine and keeps your settings, logs a
 
 - Downloads are checked and the Python packages installed before the service stops, so a failure up to there changes nothing.
 - A running service is started again and must stay up for 15 seconds. If it doesn't, the previous version comes back.
+- `led-update` never changes boot settings, apt packages or the strip name, and takes no strip options.
 - If an update is cut off (power cut, closed terminal), the next start or the next `led-update` repairs it.
 
 ## Roll back
@@ -91,7 +92,7 @@ The server only accepts strips that send its key.
 2. Print the command: `sudo led-update --strip-command`.
 3. Run that command on every strip Pi. It updates the strip and stores the key.
 
-Until step 3 a strip is offline (the light itself and its schedule keep running). If you set up a strip Pi with `--no-system`, add it to the command. The command holds the server's IP address, so change it if you use a host name.
+If step 3 asks for a reboot, run `sudo reboot`. Until step 3 a strip is offline (the light itself and its schedule keep running). If you set up a strip Pi with `--no-system`, add it to the command. The command holds the server's IP address, so change it if you use a host name.
 
 ### From 2.2 or older: one speed setting
 
@@ -99,7 +100,7 @@ Until step 3 a strip is offline (the light itself and its schedule keep running)
 
 ### From 1.x
 
-Old and new parts don't work together, so update everything at once. Install from a release as above, then copy your old settings:
+Old and new parts don't work together, so update everything at once. Install from a release as in [Install](install.md). Stop the services first, otherwise a running client overwrites the copied state. Then copy your old settings:
 
 ```bash
 sudo cp /opt/LED-Controller-Websocket/Client/config.json /opt/led-controller/client/
@@ -107,4 +108,8 @@ sudo cp /opt/LED-Controller-Websocket/Client/saved_animation.json /opt/led-contr
 sudo cp /opt/LED-Controller-Websocket/Server/config.json /opt/led-controller/server/
 ```
 
-Stop the services first, otherwise a running client overwrites the copied state. Compare each `config.json` with its `config_structure.json`: `websocket.allow_duplicate_names` is gone and `websocket.strip_id` is new. The Android app was removed in 2.8, use the web app in the phone's browser.
+Start the services again. The copied files have no strip key, so run `sudo led-update --strip-command` on the server and run the printed command on every strip Pi.
+
+If `/etc/systemd/system/led-client.service.d/10-name.conf` has an `ExecStart=` line, delete the file, run `sudo systemctl daemon-reload` and run the installer again with `--name`.
+
+Compare each `config.json` with its `config_structure.json`: `websocket.allow_duplicate_names` is gone and `websocket.strip_id` is new. The Android app was removed in 2.8, use the web app in the phone's browser.

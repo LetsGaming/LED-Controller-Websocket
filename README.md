@@ -54,7 +54,7 @@ Lost it? `sudo led-update --strip-command` on the server prints it again.
 
 ### 3. Add a strip
 
-Run that command on the Pi with the strip. It asks for the number of LEDs and a name, and it reboots if you add `--reboot`. After that the strip shows up in the web app at `http://<server-address>:5000`.
+Run that command on the Pi with the strip, with `--reboot` added at the end. It asks for the number of LEDs and a name, then reboots. After that the strip shows up in the web app at `http://<server-address>:5000`.
 
 ### 4. Home Assistant (optional)
 

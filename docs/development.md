@@ -57,7 +57,7 @@ No strip at hand? `python tests/sim/strips.py` serves the built app on port 5000
 CI runs these, run them before a pull request:
 
 ```bash
-pip install -r requirements-dev.txt websockets pytz requests
+pip install -r Server/requirements.txt -r requirements-dev.txt websockets pytz requests
 ruff check .
 pytest Client/tests
 pytest Server/tests
