@@ -43,6 +43,8 @@ export const strings = {
   scheduleNotInUse: 'Not in use',
   scheduleUnused: 'These times apply when the schedule is on.',
   sentTo: (count: number) => (count === 1 ? 'Sent to 1 strip' : `Sent to ${count} strips`),
+  refusedStrips: (count: number) =>
+    `${count === 1 ? '1 strip was' : `${count} strips were`} refused: wrong or missing key. Run sudo led-update --strip-command on the server.`,
   stripNotConnected: 'This strip is not connected. Check its power and network, then try again.',
   sunsetUnavailable: "This strip cannot find the sunset time. Set its location in the strip's configuration, or choose a time.",
   scheduleNoTimes: 'No times set',

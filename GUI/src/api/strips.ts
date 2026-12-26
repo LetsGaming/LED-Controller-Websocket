@@ -19,7 +19,14 @@ const one = (path: string, init?: RequestInit) => field<Strip>('data', isStrip, 
 const all = (command: string, body: unknown) =>
   field<StripResult[]>('results', Array.isArray, `/led/all/${encodeURIComponent(command)}`, post(body))
 
-export const listStrips = () => list<Strip>('/led/strips')
+/** The connected strips, and how many were just refused for a wrong or missing key. */
+export type StripList = Strip[] & { refused?: number }
+
+export async function listStrips(): Promise<StripList> {
+  const body = await request<{ data?: unknown; refused?: unknown } | null>('/led/strips')
+  if (!Array.isArray(body?.data)) throw new ApiError('http')
+  return Object.assign(body.data as Strip[], { refused: typeof body.refused === 'number' ? body.refused : 0 })
+}
 export const getStrip = (id: string) => one(stripPath(id))
 export const listEffects = () => list<EffectSpec>('/led/effects')
 

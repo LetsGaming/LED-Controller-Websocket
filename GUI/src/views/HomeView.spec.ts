@@ -70,6 +70,17 @@ describe('HomeView', () => {
     expect(wrapper.get('.tile .state').text()).toBe(strings.on)
   })
 
+  it('says that strips were refused, also when no strip is connected', async () => {
+    api.listStrips.mockResolvedValue(Object.assign([], { refused: 2 }))
+    const wrapper = await open()
+    expect(wrapper.text()).toContain(strings.refusedStrips(2))
+  })
+
+  it('says nothing about refused strips when there are none', async () => {
+    const wrapper = await open()
+    expect(wrapper.text()).not.toContain('refused')
+  })
+
   it('opens the All strips screen and a strip', async () => {
     const wrapper = await open()
     await button(wrapper, strings.allStrips).trigger('click')

@@ -4,6 +4,8 @@
       <div class="led-page">
         <h1 ref="heading" class="led-title" tabindex="-1">{{ strings.appTitle }}</h1>
 
+        <p v-if="refused && !serverDown" class="led-note" role="status">{{ strings.refusedStrips(refused) }}</p>
+
         <InlineMessage v-if="serverDown" :text="`${strings.serverDown}. ${strings.checkServer}`" retry @retry="retryAll" />
         <p v-else-if="!loaded" class="led-note">{{ strings.reading }}</p>
         <div v-else-if="!strips.length">
@@ -56,7 +58,7 @@ import { messageFor, strings } from '../strings'
 const heading = ref<HTMLElement | null>(null)
 usePageEntry(strings.appTitle, () => heading.value?.focus())
 
-const { strips, serverDown, loaded, freshness, updatedAt, refresh, refreshOne, setPower } = useStrips()
+const { strips, serverDown, refused, loaded, freshness, updatedAt, refresh, refreshOne, setPower } = useStrips()
 const router = useIonRouter()
 const errors = reactive(new Map<string, ApiError>())
 

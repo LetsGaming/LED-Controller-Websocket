@@ -18,6 +18,7 @@ interface Reading {
 const strips = ref<Strip[]>([])
 const serverDown = ref(false)
 const loaded = ref(false)
+const refused = ref(0)
 const readings = reactive(new Map<string, Reading>())
 // Date.now() is not reactive: this makes freshness() re-run when a value expires.
 const clock = ref(0)
@@ -91,6 +92,7 @@ async function refresh(): Promise<void> {
     if (seq < listSeq) return
     listSeq = seq
     applyList(list, seq)
+    refused.value = list.refused ?? 0
     serverDown.value = false
     loaded.value = true
   } catch {
@@ -156,6 +158,7 @@ const store = {
   loaded,
   freshness,
   updatedAt,
+  refused,
   refresh,
   refreshOne,
   setPower: (id: string, on: boolean) => command(id, () => api.setPower(id, on)),
